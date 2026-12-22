@@ -564,24 +564,45 @@ class GC_SUAE(nn.Module):
         d_model: int = 256,
         n_heads: int = 8,
         spatial_decoder: bool = False,
+        use_aux: bool = True,
+        lmm: bool = True,
+        fusion: str = "attention",
     ):
         super().__init__()
         self.latent_dim = latent_dim
         self.n_minerals = n_minerals
         self.spatial_decoder = spatial_decoder
+        # use_aux=False is the no-fusion ablation: DEM/FeO are never read as
+        # inputs and f_fused is the IIRS feature map itself. The aux heads and
+        # their losses stay, so the only difference is the input fusion.
+        self.use_aux = use_aux
+        # fusion="early" stacks DEM, slope, aspect and FeO onto the IIRS bands
+        # at the input and uses one encoder, instead of separate encoders and
+        # spatial cross-attention. A second fusion design under the same decoder.
+        if fusion not in ("attention", "early"):
+            raise ValueError(f"unknown fusion {fusion!r}")
+        self.fusion = fusion if use_aux else "none"
+        # lmm=False replaces the LMM head with an unconstrained conv head of
+        # the same shape that outputs reflectance directly (sigmoid, like the
+        # baselines). It measures what the physical constraint costs.
+        if not lmm and not spatial_decoder:
+            raise ValueError("lmm=False is only defined with spatial_decoder=True")
+        self.lmm = lmm
 
         # Encoders
-        self.iirs_encoder   = SpatialSpectralEncoder(n_bands, out_channels=d_model)
-        self.terrain_encoder = TerrainEncoder(out_channels=d_model // 2)
-        self.feo_encoder    = GeochemicalEncoder(out_channels=d_model // 2)
+        n_in = n_bands + 4 if self.fusion == "early" else n_bands
+        self.iirs_encoder   = SpatialSpectralEncoder(n_in, out_channels=d_model)
+        if self.fusion == "attention":
+            self.terrain_encoder = TerrainEncoder(out_channels=d_model // 2)
+            self.feo_encoder    = GeochemicalEncoder(out_channels=d_model // 2)
 
-        # Project aux encoders to d_model for attention
-        self.terrain_proj = nn.Conv2d(d_model // 2, d_model, 1)
-        self.feo_proj     = nn.Conv2d(d_model // 2, d_model, 1)
+            # Project aux encoders to d_model for attention
+            self.terrain_proj = nn.Conv2d(d_model // 2, d_model, 1)
+            self.feo_proj     = nn.Conv2d(d_model // 2, d_model, 1)
 
-        # Spatial cross-attention fusion (two stages) on H/4 x W/4 maps
-        self.attn_terrain = SpatialCrossAttention(d_model, n_heads, spatial_size=patch_size // 4)
-        self.attn_feo     = SpatialCrossAttention(d_model, n_heads, spatial_size=patch_size // 4)
+            # Spatial cross-attention fusion (two stages) on H/4 x W/4 maps
+            self.attn_terrain = SpatialCrossAttention(d_model, n_heads, spatial_size=patch_size // 4)
+            self.attn_feo     = SpatialCrossAttention(d_model, n_heads, spatial_size=patch_size // 4)
 
         # Bottleneck: spatial feature map → latent vector
         self.bottleneck = nn.Sequential(
@@ -593,10 +614,19 @@ class GC_SUAE(nn.Module):
         # Decoders
         # spatial_decoder=True feeds f_fused to the LMM head instead of z, so
         # abundances keep per-pixel context. The aux heads still read z.
-        self.lmm_decoder = LMMDecoder(
-            latent_dim, n_minerals, n_bands, patch_size,
-            spatial_channels=d_model if spatial_decoder else None,
-        )
+        if lmm:
+            self.lmm_decoder = LMMDecoder(
+                latent_dim, n_minerals, n_bands, patch_size,
+                spatial_channels=d_model if spatial_decoder else None,
+            )
+        else:
+            self.lmm_decoder = None
+            self.spectral_head = nn.Sequential(
+                nn.ConvTranspose2d(d_model, 128, 4, stride=2, padding=1),
+                nn.BatchNorm2d(128), nn.ReLU(inplace=True),
+                nn.ConvTranspose2d(128, n_bands, 4, stride=2, padding=1),
+                nn.Sigmoid(),
+            )
         self.aux_decoder  = AuxiliaryDecoder(latent_dim, patch_size)
 
     def encode(self, batch: Dict) -> Tuple[torch.Tensor, torch.Tensor]:
@@ -605,15 +635,23 @@ class GC_SUAE(nn.Module):
             z:        (B, latent_dim) - latent vector
             f_fused:  (B, d_model, h, w) - spatial fused feature map
         """
+        if self.fusion == "early":
+            x = torch.cat([batch["iirs"], batch["dem"], batch["slope"], batch["aspect"], batch["feo"]], dim=1)
+            f_fused = self.iirs_encoder(x)
+            z = self.fc_latent(self.bottleneck(f_fused).flatten(1))
+            return z, f_fused
         f_iirs    = self.iirs_encoder(batch["iirs"])
-        f_terrain = self.terrain_proj(
-            self.terrain_encoder(batch["dem"], batch["slope"], batch["aspect"])
-        )
-        f_feo = self.feo_proj(self.feo_encoder(batch["feo"]))
+        if self.fusion == "none":
+            f_fused = f_iirs
+        else:
+            f_terrain = self.terrain_proj(
+                self.terrain_encoder(batch["dem"], batch["slope"], batch["aspect"])
+            )
+            f_feo = self.feo_proj(self.feo_encoder(batch["feo"]))
 
-        # Two-stage spatial cross-attention
-        f_fused = self.attn_terrain(f_iirs, f_terrain)
-        f_fused = self.attn_feo(f_fused, f_feo)
+            # Two-stage spatial cross-attention
+            f_fused = self.attn_terrain(f_iirs, f_terrain)
+            f_fused = self.attn_feo(f_fused, f_feo)
 
         z = self.fc_latent(self.bottleneck(f_fused).flatten(1))
         return z, f_fused
@@ -622,22 +660,28 @@ class GC_SUAE(nn.Module):
         z, f_fused = self.encode(batch)
 
         # Main reconstruction via LMM (returns recon, abundances, E)
-        recon_iirs, abundances, E = self.lmm_decoder(
-            f_fused if self.spatial_decoder else z
-        )
-
         # Auxiliary predictions
         recon_feo, recon_dem = self.aux_decoder(z)
 
-        return {
-            "recon_iirs":       recon_iirs,   # (B, n_bands, H, W)
-            "abundances":       abundances,   # (B, n_minerals, H, W) - interpretable
-            "endmember_matrix": E,            # (n_minerals, n_bands) - for LMM loss
+        out = {
             "recon_feo":        recon_feo,    # (B, 1, H, W)
             "recon_dem":        recon_dem,    # (B, 1, H, W)
             "latent":           z,            # (B, latent_dim)
             "fused_feat":       f_fused,      # (B, C, h, w) - for TAGCL
         }
+        if not self.lmm:
+            # No abundances or endmember matrix: the LMM loss term is skipped.
+            out["recon_iirs"] = self.spectral_head(f_fused)
+            return out
+
+        # Main reconstruction via LMM (returns recon, abundances, E)
+        recon_iirs, abundances, E = self.lmm_decoder(
+            f_fused if self.spatial_decoder else z
+        )
+        out["recon_iirs"]       = recon_iirs  # (B, n_bands, H, W)
+        out["abundances"]       = abundances  # (B, n_minerals, H, W) - interpretable
+        out["endmember_matrix"] = E           # (n_minerals, n_bands) - for LMM loss
+        return out
 
 
 def build_model(model_name: str, cfg: dict) -> nn.Module:
@@ -658,6 +702,9 @@ def build_model(model_name: str, cfg: dict) -> nn.Module:
             d_model=cfg.get("d_model", 256),
             n_heads=cfg.get("n_heads", 8),
             spatial_decoder=cfg.get("spatial_decoder", False),
+            use_aux=cfg.get("use_aux", True),
+            lmm=cfg.get("lmm", True),
+            fusion=cfg.get("fusion", "attention"),
         ),
     }
     if model_name not in models:

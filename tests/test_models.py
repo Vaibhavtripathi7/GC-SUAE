@@ -186,6 +186,65 @@ class TestGCSUAE:
             d = (latent.get_abundances(z2) - latent.get_abundances(z)).abs()
         assert d[..., PATCH_SIZE // 2:, PATCH_SIZE // 2:].max() > 0
 
+    def test_iirs_only_never_reads_aux_inputs(self):
+        """use_aux=False must not touch DEM/FeO: NaN aux inputs leave every output finite."""
+        model = GC_SUAE(N_BANDS, LATENT_DIM, N_MINERALS, PATCH_SIZE, d_model=64, n_heads=4,
+                        spatial_decoder=True, use_aux=False).eval()
+        batch = make_batch()
+        for k in ("dem", "slope", "aspect", "feo"):
+            batch[k] = torch.full_like(batch[k], float("nan"))
+        with torch.no_grad():
+            output = model(batch)
+        for key, val in output.items():
+            assert torch.isfinite(val).all(), f"non-finite output['{key}']"
+        assert not any(n.startswith(("terrain", "feo_", "attn_")) for n, _ in model.named_parameters())
+
+    def test_fused_model_does_read_aux_inputs(self):
+        """Counterpart: with fusion on, changing FeO changes the reconstruction."""
+        torch.manual_seed(0)
+        model = GC_SUAE(N_BANDS, LATENT_DIM, N_MINERALS, PATCH_SIZE, d_model=64, n_heads=4,
+                        spatial_decoder=True).eval()
+        batch = make_batch()
+        batch2 = {**batch, "feo": batch["feo"] + 1.0}
+        with torch.no_grad():
+            d = (model(batch2)["recon_iirs"] - model(batch)["recon_iirs"]).abs().max()
+        assert d > 0
+
+    def test_unconstrained_head(self):
+        model = GC_SUAE(N_BANDS, LATENT_DIM, N_MINERALS, PATCH_SIZE, d_model=64, n_heads=4,
+                        spatial_decoder=True, use_aux=False, lmm=False)
+        output = model(make_batch())
+        assert output["recon_iirs"].shape == (BATCH_SIZE, N_BANDS, PATCH_SIZE, PATCH_SIZE)
+        assert "abundances" not in output and "endmember_matrix" not in output
+        assert model.lmm_decoder is None
+        assert not any("raw_endmember_matrix" in n for n, _ in model.named_parameters())
+        with pytest.raises(ValueError):
+            GC_SUAE(N_BANDS, LATENT_DIM, N_MINERALS, PATCH_SIZE, d_model=64, n_heads=4, lmm=False)
+
+    def test_unconstrained_head_trains_without_lmm_loss(self):
+        model = GC_SUAE(N_BANDS, LATENT_DIM, N_MINERALS, PATCH_SIZE, d_model=64, n_heads=4,
+                        spatial_decoder=True, use_aux=False, lmm=False)
+        batch = make_batch()
+        loss_fn = CombinedLoss(lambda_tagcl=0.0, lambda_lmm=0.2)
+        total, components = loss_fn(model(batch), batch, z_momentum=None)
+        assert torch.isfinite(total)
+        total.backward()
+        assert all(p.grad is not None for n, p in model.named_parameters() if n.startswith("spectral_head"))
+
+    def test_early_fusion_reads_aux_and_has_no_attention(self):
+        torch.manual_seed(0)
+        model = GC_SUAE(N_BANDS, LATENT_DIM, N_MINERALS, PATCH_SIZE, d_model=64, n_heads=4,
+                        spatial_decoder=True, fusion="early").eval()
+        batch = make_batch()
+        with torch.no_grad():
+            out = model(batch)
+            d = (model({**batch, "feo": batch["feo"] + 1.0})["recon_iirs"] - out["recon_iirs"]).abs().max()
+        assert out["recon_iirs"].shape == (BATCH_SIZE, N_BANDS, PATCH_SIZE, PATCH_SIZE)
+        assert d > 0
+        assert not any(n.startswith(("terrain", "feo_", "attn_")) for n, _ in model.named_parameters())
+        with pytest.raises(ValueError):
+            GC_SUAE(N_BANDS, LATENT_DIM, N_MINERALS, PATCH_SIZE, d_model=64, n_heads=4, fusion="late")
+
     def test_build_model_passes_spatial_decoder(self):
         cfg = {"n_bands": N_BANDS, "latent_dim": LATENT_DIM, "patch_size": PATCH_SIZE,
                "d_model": 64, "n_heads": 4}

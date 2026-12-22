@@ -89,6 +89,43 @@ models:
     lambda_dem: 0.05
     lambda_lmm: 0.2
 
+  gcsuae_iirs_only_spatial:
+    name: "GC_SUAE_IIRSOnly_SpatialDec"
+    latent_dim: 128
+    epochs: 100
+    description: "No-fusion control: GC_SUAE_SpatialDec_NoTAGCL with DEM/FeO removed from the inputs (aux heads and losses kept)"
+    spatial_decoder: true
+    use_aux: false
+    lambda_tagcl_max: 0.0
+    lambda_feo: 0.1
+    lambda_dem: 0.05
+    lambda_lmm: 0.2
+
+  gcsuae_iirs_only_spatial_ae:
+    name: "GC_SUAE_IIRSOnly_SpatialAE"
+    latent_dim: 128
+    epochs: 100
+    description: "Constraint-cost control: GC_SUAE_IIRSOnly_SpatialDec with the LMM head replaced by an unconstrained conv head of the same shape"
+    spatial_decoder: true
+    use_aux: false
+    lmm: false
+    lambda_tagcl_max: 0.0
+    lambda_feo: 0.1
+    lambda_dem: 0.05
+    lambda_lmm: 0.0
+
+  gcsuae_early_spatial:
+    name: "GC_SUAE_EarlyFusion_SpatialDec"
+    latent_dim: 128
+    epochs: 100
+    description: "Second fusion design: DEM/slope/aspect/FeO stacked onto the IIRS bands at the input (one encoder, no attention), spatial LMM decoder"
+    spatial_decoder: true
+    fusion: early
+    lambda_tagcl_max: 0.0
+    lambda_feo: 0.1
+    lambda_dem: 0.05
+    lambda_lmm: 0.2
+
 evaluation:
   clustering:
     n_clusters: 10

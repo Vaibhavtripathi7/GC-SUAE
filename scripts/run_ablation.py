@@ -93,9 +93,12 @@ def run_one_model(model_name: str, model_cfg_override: dict, shared_cfg: dict,
         "d_model":    256,
         "n_heads":    8,
         "spatial_decoder": model_cfg_override.get("spatial_decoder", False),
+        "use_aux":    model_cfg_override.get("use_aux", True),
+        "lmm":        model_cfg_override.get("lmm", True),
+        "fusion":     model_cfg_override.get("fusion", "attention"),
     })
 
-    if is_gcsuae:
+    if is_gcsuae and model.lmm_decoder is not None:
         centroids = endmember_init_from_loader(train_loader, n_minerals=6, seed=seed)
         model.lmm_decoder.init_endmembers(torch.from_numpy(centroids))
         print(f"[Ablation] LMM endmembers initialised from k-means of "

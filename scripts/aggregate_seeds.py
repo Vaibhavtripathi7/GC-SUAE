@@ -28,7 +28,8 @@ METRICS = [
 
 
 MODEL_ORDER = ["Unimodal2DCNN", "Unimodal3DCNN", "EarlyFusion", "LateFusion",
-               "PooledAttnFusion", "GC_SUAE_NoTAGCL", "GC_SUAE_SpatialDec_NoTAGCL",
+               "PooledAttnFusion", "GC_SUAE_NoTAGCL", "GC_SUAE_IIRSOnly_SpatialAE", "GC_SUAE_EarlyFusion_SpatialDec", "GC_SUAE_IIRSOnly_SpatialDec",
+               "GC_SUAE_SpatialDec_NoTAGCL",
                "GC_SUAE"]
 
 
