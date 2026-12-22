@@ -15,9 +15,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import torch
 import yaml
-from torch.utils.data import DataLoader, random_split
+from torch.utils.data import DataLoader, Subset, random_split
 
-from data.dataset import EndmemberLibrary, LunarMultimodalDataset
+from data.dataset import EndmemberLibrary, LunarMultimodalDataset, block_split_indices
 from losses.tagcl import CombinedLoss
 from models.architectures import build_model
 from utils.evaluation import (
@@ -55,8 +55,16 @@ def endmember_init_from_loader(loader, n_minerals: int, seed: int) -> "np.ndarra
 
 def run_one_model(model_name: str, model_cfg_override: dict, shared_cfg: dict,
                    train_loader, val_loader, full_loader, dataset, endmember_lib,
-                   output_dir: str, device: torch.device, seed: int = 42) -> dict:
-    """Train one model variant and return its evaluation metrics."""
+                   output_dir: str, device: torch.device, seed: int = 42,
+                   eval_loader=None, eval_split: str = "val") -> dict:
+    """
+    Train one model variant and return its evaluation metrics.
+
+    Reconstruction SAM is measured on eval_loader (default: val_loader). The
+    block split passes its test loader here, which no model has seen during
+    training or checkpoint selection.
+    """
+    eval_loader = eval_loader or val_loader
 
     print(f"\n{'='*60}")
     print(f"  TRAINING: {model_name}")
@@ -164,7 +172,7 @@ def run_one_model(model_name: str, model_cfg_override: dict, shared_cfg: dict,
 
     latents, feo_means, slope_means = extract_latents(model, full_loader, device)
     labels, centers, cluster_metrics = cluster_latents(latents, n_clusters=10, seed=seed)
-    sam_metrics = compute_sam_reconstruction(model, val_loader, device)
+    sam_metrics = compute_sam_reconstruction(model, eval_loader, device)
 
     # Mineral identification
     cluster_spectra = compute_cluster_spectra(model, full_loader, labels, 10, device)
@@ -184,6 +192,7 @@ def run_one_model(model_name: str, model_cfg_override: dict, shared_cfg: dict,
         "nearest_endmember_sam_deg_mean": round(float(nearest_sam.mean()), 3),
         "nearest_endmember_sam_deg_min":  round(float(nearest_sam.min()), 3),
         "spatial_coherence":     round(float(coherence), 4),
+        "sam_eval_split":        eval_split,
         "seed":                  seed,
     }
 
@@ -221,6 +230,13 @@ def main():
     parser.add_argument("--shuffle-aux", action="store_true",
                         help="Control run: permute DEM/FeO patches across the dataset so the "
                              "auxiliary inputs carry no information about the IIRS patch.")
+    parser.add_argument("--split", choices=["random", "block"], default="random",
+                        help="random: seeded 80/10/10 random_split of overlapping patches. "
+                             "block: contiguous row blocks with overlapping patches removed, "
+                             "reconstruction measured on the unseen test block.")
+    parser.add_argument("--fold", type=int, default=None,
+                        help="With --split block: use block k as the test block (block "
+                             "cross-validation). Default: blocks chosen by --seed.")
     args = parser.parse_args()
 
     cfg    = load_config(args.config)
@@ -260,12 +276,22 @@ def main():
     n_train = int(data_cfg.get("train_split", 0.8) * n)
     n_val   = int(data_cfg.get("val_split",   0.1) * n)
     n_test  = n - n_train - n_val
-    g = torch.Generator().manual_seed(seed)
-    train_ds, val_ds, _ = random_split(dataset, [n_train, n_val, n_test], generator=g)
+    if args.split == "block":
+        tr, va, te, dropped = block_split_indices(
+            dataset.indices, dataset.patch_size, seed=seed,
+            n_blocks=data_cfg.get("n_blocks", 10), fold=args.fold,
+        )
+        train_ds, val_ds, test_ds = Subset(dataset, tr), Subset(dataset, va), Subset(dataset, te)
+        print(f"[Ablation] block split (fold={args.fold}): train={len(tr)} val={len(va)} test={len(te)} "
+              f"(dropped {dropped} patches overlapping a held-out block)")
+    else:
+        g = torch.Generator().manual_seed(seed)
+        train_ds, val_ds, test_ds = random_split(dataset, [n_train, n_val, n_test], generator=g)
 
     bs, nw = 4, args.num_workers
     train_loader = DataLoader(train_ds, batch_size=bs, shuffle=True,  num_workers=nw)
     val_loader   = DataLoader(val_ds,   batch_size=bs, shuffle=False, num_workers=nw)
+    test_loader  = DataLoader(test_ds,  batch_size=bs, shuffle=False, num_workers=nw)
     full_loader  = DataLoader(dataset,  batch_size=bs, shuffle=False, num_workers=nw)
 
     # Load endmember library
@@ -284,6 +310,8 @@ def main():
             model_name, model_cfg_override, cfg,
             train_loader, val_loader, full_loader,
             dataset, endmember_lib, output_dir, device, seed=seed,
+            eval_loader=test_loader if args.split == "block" else val_loader,
+            eval_split="test" if args.split == "block" else "val",
         )
         all_results[model_name] = metrics
 

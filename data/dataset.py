@@ -325,3 +325,63 @@ class EndmemberLibrary:
             best_idx = int(np.argmin(sams))
             assignments.append(best_idx if sams[best_idx] < sam_threshold else None)
         return assignments
+
+
+def block_split_indices(
+    coords,
+    patch_size: int,
+    seed: int,
+    n_blocks: int = 10,
+    n_val_blocks: int = 1,
+    n_test_blocks: int = 1,
+    fold: Optional[int] = None,
+) -> Tuple[List[int], List[int], List[int], int]:
+    """
+    Spatially blocked train/val/test split for overlapping patches.
+
+    With stride < patch_size a random split puts patches that share pixels
+    on both sides of the split, so held-out scores partly measure memorised
+    pixels. Here the scene is cut along rows into n_blocks contiguous blocks
+    of roughly equal patch count, whole blocks are assigned to val and test
+    (chosen by seed), and every train patch whose rows come within
+    patch_size of a held-out patch is dropped, as is every val patch that
+    overlaps a test patch. No two patches in different splits share a pixel.
+
+    fold=k gives block cross-validation: block k is the test block and the
+    block halfway round the scene is the val block, so running
+    k = 0..n_blocks-1 tests every patch exactly once.
+
+    Returns (train_idx, val_idx, test_idx, n_dropped), indices into coords.
+    """
+    coords = np.asarray(coords)
+    rows = coords[:, 0]
+    uniq, counts = np.unique(rows, return_counts=True)
+    # Assign whole patch rows to blocks so a block boundary never splits a row.
+    edges = np.searchsorted(np.cumsum(counts), np.linspace(0, counts.sum(), n_blocks + 1)[1:-1])
+    row_block = np.zeros(len(uniq), dtype=int)
+    for e in edges:
+        row_block[e + 1:] += 1
+    block_of = row_block[np.searchsorted(uniq, rows)]
+
+    if fold is not None:
+        test_blocks = {fold % n_blocks}
+        val_blocks  = {(fold + n_blocks // 2) % n_blocks}
+    else:
+        order = np.random.default_rng(seed).permutation(n_blocks)
+        test_blocks = set(order[:n_test_blocks].tolist())
+        val_blocks  = set(order[n_test_blocks:n_test_blocks + n_val_blocks].tolist())
+
+    test = np.where(np.isin(block_of, list(test_blocks)))[0]
+    val  = np.where(np.isin(block_of, list(val_blocks)))[0]
+    train = np.where(~np.isin(block_of, list(test_blocks | val_blocks)))[0]
+
+    def near(idx, ref):
+        if len(ref) == 0 or len(idx) == 0:
+            return np.zeros(len(idx), dtype=bool)
+        d = np.abs(rows[idx][:, None] - rows[ref][None, :])
+        return (d < patch_size).any(axis=1)
+
+    n0 = len(train) + len(val)
+    val   = val[~near(val, test)]
+    train = train[~near(train, np.concatenate([val, test]))]
+    return train.tolist(), val.tolist(), test.tolist(), n0 - len(train) - len(val)
