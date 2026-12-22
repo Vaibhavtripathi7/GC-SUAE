@@ -78,6 +78,17 @@ models:
     lambda_dem: 0.05
     lambda_lmm: 0.2
 
+  gcsuae_spatial_no_tagcl:
+    name: "GC_SUAE_SpatialDec_NoTAGCL"
+    latent_dim: 128
+    epochs: 100
+    description: "Ablation: GC_SUAE_NoTAGCL with the LMM head reading the fused feature map instead of the pooled latent"
+    spatial_decoder: true
+    lambda_tagcl_max: 0.0
+    lambda_feo: 0.1
+    lambda_dem: 0.05
+    lambda_lmm: 0.2
+
 evaluation:
   clustering:
     n_clusters: 10

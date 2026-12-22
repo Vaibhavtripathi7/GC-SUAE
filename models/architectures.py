@@ -9,7 +9,7 @@ Model architectures: five ablation baselines plus the proposed GC-SUAE.
   6. GC_SUAE        - spatial cross-attention + multi-head LMM decoder
 """
 
-from typing import Dict, Tuple
+from typing import Dict, Optional, Tuple
 
 import torch
 import torch.nn as nn
@@ -421,6 +421,14 @@ class LMMDecoder(nn.Module):
         - ASC via L1 normalization: exact, differentiable
         - E = sigmoid(raw_E): keeps endmembers in [0,1] without extra loss terms
         - NO sigmoid on final output: r = E·a is already in [0,1] when E∈[0,1], a∈Δ
+
+    Input modes:
+        spatial_channels=None: input is the pooled latent z (B, latent_dim),
+            expanded to a (256, H/4, W/4) map by a linear layer. Every pixel's
+            abundances are generated from the same latent_dim numbers.
+        spatial_channels=C: input is the fused feature map (B, C, H/4, W/4),
+            upsampled directly, so each pixel's abundances come from the
+            features at its own location.
     """
     def __init__(
         self,
@@ -428,17 +436,23 @@ class LMMDecoder(nn.Module):
         n_minerals: int = 6,
         n_bands: int = 86,
         patch_size: int = 64,
+        spatial_channels: Optional[int] = None,
     ):
         super().__init__()
         self.n_minerals = n_minerals
         self.n_bands    = n_bands
+        self.spatial    = spatial_channels is not None
         ps4 = patch_size // 4
         self._ps4 = ps4
 
-        # Latent → spatial abundance map
-        self.fc_expand = nn.Linear(latent_dim, 256 * ps4 * ps4)
+        if self.spatial:
+            self.fc_expand = None
+            up_in = spatial_channels
+        else:
+            self.fc_expand = nn.Linear(latent_dim, 256 * ps4 * ps4)
+            up_in = 256
         self.upsample = nn.Sequential(
-            nn.ConvTranspose2d(256, 128, 4, stride=2, padding=1),
+            nn.ConvTranspose2d(up_in, 128, 4, stride=2, padding=1),
             nn.BatchNorm2d(128), nn.ReLU(inplace=True),
             nn.ConvTranspose2d(128, n_minerals, 4, stride=2, padding=1),
         )
@@ -468,25 +482,29 @@ class LMMDecoder(nn.Module):
         x = spectra.to(self.raw_endmember_matrix).clamp(0.02, 0.98)
         self.raw_endmember_matrix.copy_(torch.log(x / (1.0 - x)))
 
-    def get_abundances(self, z: torch.Tensor) -> torch.Tensor:
+    def get_abundances(self, x: torch.Tensor) -> torch.Tensor:
         """
         Returns per-pixel mineral abundances: (B, n_minerals, H, W)
         satisfying ANC (softplus ≥ 0) and ASC (L1 normalized to sum = 1).
+        x is z (B, latent_dim) or, in spatial mode, f_fused (B, C, H/4, W/4).
         """
-        x   = self.fc_expand(z).view(z.size(0), 256, self._ps4, self._ps4)
+        if not self.spatial:
+            x = self.fc_expand(x).view(x.size(0), 256, self._ps4, self._ps4)
         raw = self.upsample(x)                              # (B, K, H, W)
         anc = F.softplus(raw)                               # smooth ANC
         asc = anc / (anc.sum(dim=1, keepdim=True) + 1e-8)  # exact ASC
         return asc
 
-    def forward(self, z: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    def forward(self, x: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """
+        x: z (B, latent_dim), or f_fused (B, C, H/4, W/4) in spatial mode.
+
         Returns:
             recon:      (B, n_bands, H, W)  - reconstructed reflectance via LMM
             abundances: (B, n_minerals, H, W) - interpretable mineral fractions
             E:          (n_minerals, n_bands) - constrained endmember matrix
         """
-        abundances = self.get_abundances(z)          # (B, K, H, W)
+        abundances = self.get_abundances(x)          # (B, K, H, W)
         E          = self.endmember_matrix            # (K, n_bands)  ∈ [0,1]
 
         # r = E^T · a  at each pixel (linear mixing - no sigmoid needed)
@@ -545,10 +563,12 @@ class GC_SUAE(nn.Module):
         patch_size: int = 64,
         d_model: int = 256,
         n_heads: int = 8,
+        spatial_decoder: bool = False,
     ):
         super().__init__()
         self.latent_dim = latent_dim
         self.n_minerals = n_minerals
+        self.spatial_decoder = spatial_decoder
 
         # Encoders
         self.iirs_encoder   = SpatialSpectralEncoder(n_bands, out_channels=d_model)
@@ -571,7 +591,12 @@ class GC_SUAE(nn.Module):
         self.fc_latent = nn.Linear(d_model // 2, latent_dim)
 
         # Decoders
-        self.lmm_decoder = LMMDecoder(latent_dim, n_minerals, n_bands, patch_size)
+        # spatial_decoder=True feeds f_fused to the LMM head instead of z, so
+        # abundances keep per-pixel context. The aux heads still read z.
+        self.lmm_decoder = LMMDecoder(
+            latent_dim, n_minerals, n_bands, patch_size,
+            spatial_channels=d_model if spatial_decoder else None,
+        )
         self.aux_decoder  = AuxiliaryDecoder(latent_dim, patch_size)
 
     def encode(self, batch: Dict) -> Tuple[torch.Tensor, torch.Tensor]:
@@ -597,7 +622,9 @@ class GC_SUAE(nn.Module):
         z, f_fused = self.encode(batch)
 
         # Main reconstruction via LMM (returns recon, abundances, E)
-        recon_iirs, abundances, E = self.lmm_decoder(z)
+        recon_iirs, abundances, E = self.lmm_decoder(
+            f_fused if self.spatial_decoder else z
+        )
 
         # Auxiliary predictions
         recon_feo, recon_dem = self.aux_decoder(z)
@@ -630,6 +657,7 @@ def build_model(model_name: str, cfg: dict) -> nn.Module:
             n_bands, latent_dim, n_minerals, patch_size,
             d_model=cfg.get("d_model", 256),
             n_heads=cfg.get("n_heads", 8),
+            spatial_decoder=cfg.get("spatial_decoder", False),
         ),
     }
     if model_name not in models:

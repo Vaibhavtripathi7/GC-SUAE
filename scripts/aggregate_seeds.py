@@ -28,7 +28,8 @@ METRICS = [
 
 
 MODEL_ORDER = ["Unimodal2DCNN", "Unimodal3DCNN", "EarlyFusion", "LateFusion",
-               "PooledAttnFusion", "GC_SUAE_NoTAGCL", "GC_SUAE"]
+               "PooledAttnFusion", "GC_SUAE_NoTAGCL", "GC_SUAE_SpatialDec_NoTAGCL",
+               "GC_SUAE"]
 
 
 def load_runs(root: str) -> dict:

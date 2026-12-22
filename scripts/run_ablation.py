@@ -79,9 +79,11 @@ def run_one_model(model_name: str, model_cfg_override: dict, shared_cfg: dict,
     latent_dim = model_cfg_override.get("latent_dim", 64)
     patch_size = shared_cfg["data"].get("patch_size", 64)
 
-    # The NoTAGCL ablation reuses the GC_SUAE architecture; only the loss differs.
-    # build_model only knows the base name, so remap the variant name here.
-    build_name = "GC_SUAE" if model_name == "GC_SUAE_NoTAGCL" else model_name
+    # GC_SUAE variants (NoTAGCL, SpatialDec) reuse the GC_SUAE architecture and
+    # differ only in loss or decoder input. build_model only knows the base
+    # name, so remap the variant name here.
+    is_gcsuae  = model_name.startswith("GC_SUAE")
+    build_name = "GC_SUAE" if is_gcsuae else model_name
 
     model = build_model(build_name, {
         "n_bands":    n_bands,
@@ -90,9 +92,9 @@ def run_one_model(model_name: str, model_cfg_override: dict, shared_cfg: dict,
         "n_minerals": 6,
         "d_model":    256,
         "n_heads":    8,
+        "spatial_decoder": model_cfg_override.get("spatial_decoder", False),
     })
 
-    is_gcsuae = model_name in ("GC_SUAE", "GC_SUAE_NoTAGCL")
     if is_gcsuae:
         centroids = endmember_init_from_loader(train_loader, n_minerals=6, seed=seed)
         model.lmm_decoder.init_endmembers(torch.from_numpy(centroids))

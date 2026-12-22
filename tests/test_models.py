@@ -17,6 +17,7 @@ from models.architectures import (
     PooledAttnFusion,
     EarlyFusionAE,
     LateFusionAE,
+    LMMDecoder,
     SpatialCrossAttention,
     SpectralAngleMapperLoss,
     Unimodal2DCNN,
@@ -149,6 +150,47 @@ class TestGCSUAE:
         assert z.shape[0] == BATCH_SIZE
         assert z.shape[1] == LATENT_DIM
         assert f_fused.dim() == 4  # (B, C, h, w)
+
+    def test_spatial_decoder_shapes_and_constraints(self):
+        model = GC_SUAE(N_BANDS, LATENT_DIM, N_MINERALS, PATCH_SIZE, d_model=64, n_heads=4,
+                        spatial_decoder=True)
+        output = model(make_batch())
+        assert output["recon_iirs"].shape == (BATCH_SIZE, N_BANDS, PATCH_SIZE, PATCH_SIZE)
+        assert output["abundances"].shape == (BATCH_SIZE, N_MINERALS, PATCH_SIZE, PATCH_SIZE)
+        a = output["abundances"]
+        assert (a >= 0).all()
+        assert torch.allclose(a.sum(dim=1), torch.ones_like(a.sum(dim=1)), atol=1e-4)
+
+    def test_spatial_decoder_is_local(self):
+        """
+        In spatial mode a change to the fused features at one location must not
+        reach pixels on the far side of the patch; in latent mode every pixel
+        depends on the same z, so the far side changes too.
+        """
+        torch.manual_seed(0)
+        ps4 = PATCH_SIZE // 4
+        spatial = LMMDecoder(LATENT_DIM, N_MINERALS, N_BANDS, PATCH_SIZE, spatial_channels=64).eval()
+        x = torch.randn(1, 64, ps4, ps4)
+        x2 = x.clone()
+        x2[:, :, 0, 0] += 5.0
+        with torch.no_grad():
+            d = (spatial.get_abundances(x2) - spatial.get_abundances(x)).abs()
+        assert d[..., :8, :8].max() > 0
+        assert d[..., PATCH_SIZE // 2:, PATCH_SIZE // 2:].max() == 0
+
+        latent = LMMDecoder(LATENT_DIM, N_MINERALS, N_BANDS, PATCH_SIZE).eval()
+        z = torch.randn(1, LATENT_DIM)
+        z2 = z.clone()
+        z2[:, 0] += 5.0
+        with torch.no_grad():
+            d = (latent.get_abundances(z2) - latent.get_abundances(z)).abs()
+        assert d[..., PATCH_SIZE // 2:, PATCH_SIZE // 2:].max() > 0
+
+    def test_build_model_passes_spatial_decoder(self):
+        cfg = {"n_bands": N_BANDS, "latent_dim": LATENT_DIM, "patch_size": PATCH_SIZE,
+               "d_model": 64, "n_heads": 4}
+        assert not build_model("GC_SUAE", cfg).spatial_decoder
+        assert build_model("GC_SUAE", {**cfg, "spatial_decoder": True}).spatial_decoder
 
 
 # Loss function tests
