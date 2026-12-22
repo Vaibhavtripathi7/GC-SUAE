@@ -1,0 +1,15 @@
+[Kaguya] sampled at 610304 covered IIRS pixels
+
+Held-out R^2 of Kaguya mineral maps (mean ± sd over folds)
+  PlagioclasePercent     abundances -1.362±1.022  pca -1.065±1.038  spectrum -0.376±0.396  ab-pca -0.297 [-0.454, -0.141] t p=0.0020 W p=0.0020 ab wins 0/10
+  OlivinePercent         abundances -0.055±0.109  pca -0.059±0.112  spectrum -0.048±0.102  ab-pca +0.003 [-0.021, +0.027] t p=0.7544 W p=0.5566 ab wins 6/10
+  OrthopyroxenePercent   abundances -0.252±0.446  pca -0.199±0.454  spectrum -0.048±0.150  ab-pca -0.053 [-0.098, -0.008] t p=0.0266 W p=0.0137 ab wins 1/10
+  ClinopyroxenePercent   abundances -0.658±0.612  pca -0.584±0.576  spectrum -0.226±0.182  ab-pca -0.074 [-0.147, -0.001] t p=0.0476 W p=0.1055 ab wins 4/10
+  mean                   abundances -0.582±0.495  pca -0.477±0.500  spectrum -0.174±0.170  ab-pca -0.105 [-0.163, -0.047] t p=0.0026 W p=0.0039 ab wins 1/10
+
+Within-region R^2 on 16x16-pixel cells of each held-out block (5-fold CV inside the block; mean ± sd over folds)
+  PlagioclasePercent     abundances 0.309±0.195  pca 0.414±0.227  spectrum 0.489±0.299  ab-pca -0.105 [-0.182, -0.028] t p=0.0127 W p=0.0195 ab wins 1/10
+  OlivinePercent         abundances 0.139±0.173  pca 0.238±0.179  spectrum -0.009±0.351  ab-pca -0.100 [-0.174, -0.025] t p=0.0144 W p=0.0039 ab wins 1/10
+  OrthopyroxenePercent   abundances 0.201±0.168  pca 0.322±0.174  spectrum 0.265±0.280  ab-pca -0.121 [-0.205, -0.037] t p=0.0099 W p=0.0098 ab wins 2/10
+  ClinopyroxenePercent   abundances 0.082±0.145  pca 0.167±0.195  spectrum -0.083±0.462  ab-pca -0.085 [-0.155, -0.015] t p=0.0226 W p=0.0039 ab wins 1/10
+  mean                   abundances 0.183±0.102  pca 0.285±0.134  spectrum 0.165±0.265  ab-pca -0.103 [-0.160, -0.045] t p=0.0030 W p=0.0039 ab wins 1/10

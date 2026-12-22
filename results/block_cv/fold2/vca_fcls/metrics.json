@@ -1,0 +1,20 @@
+{
+  "mean_sam_rad": 0.05553,
+  "mean_mse": 0.000852,
+  "mean_sam_deg": 3.182,
+  "train_sam_deg": 3.457,
+  "screen_pct": 5.0,
+  "vca_snr_db": 29.98,
+  "vca_runs_per_level": 20,
+  "screen_levels": [
+    0.0,
+    1.0,
+    2.0,
+    5.0
+  ],
+  "n_endmembers": 6,
+  "sam_eval_split": "test",
+  "fold": 2,
+  "n_train_patches": 340,
+  "n_test_patches": 48
+}

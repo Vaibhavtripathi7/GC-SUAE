@@ -1,0 +1,15 @@
+{
+  "silhouette_score": 0.509,
+  "davies_bouldin_index": 0.7888,
+  "n_clusters": 10,
+  "mean_sam_rad": 0.07433,
+  "mean_mse": 0.001779,
+  "mean_sam_deg": 4.259,
+  "mineral_id_accuracy": 1.0,
+  "n_identified_clusters": 10,
+  "nearest_endmember_sam_deg_mean": 6.627,
+  "nearest_endmember_sam_deg_min": 6.302,
+  "spatial_coherence": 0.168,
+  "sam_eval_split": "test",
+  "seed": 4
+}

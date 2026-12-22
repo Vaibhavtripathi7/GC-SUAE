@@ -41,6 +41,8 @@ wandb/
 
 # Versioned artifacts
 !results/ablation_results.json
+!results/block_cv/
+!results/block_cv_shuffled/
 !data/endmembers/relab_lunar_6minerals.npy
 !data/endmembers/iirs_wavelengths.npy
 

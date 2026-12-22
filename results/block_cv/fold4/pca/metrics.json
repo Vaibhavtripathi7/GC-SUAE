@@ -1,0 +1,10 @@
+{
+  "mean_sam_rad": 0.03349,
+  "mean_mse": 0.000211,
+  "mean_sam_deg": 1.919,
+  "n_endmembers": 6,
+  "sam_eval_split": "test",
+  "fold": 4,
+  "n_train_patches": 354,
+  "n_test_patches": 44
+}

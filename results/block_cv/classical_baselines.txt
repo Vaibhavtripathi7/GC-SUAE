@@ -1,0 +1,14 @@
+Held-out test SAM (deg), 10 block-CV folds, mean ± sd
+  VCA+FCLS               3.484 ± 0.686
+  PCA                    1.967 ± 0.394
+  IIRSOnly               4.272 ± 0.712
+  SpatialDec             4.281 ± 0.718
+  IIRSOnlyAE             3.661 ± 0.472
+  PooledAttn             7.562 ± 1.185
+
+Paired differences (positive = A has lower SAM), Holm over these comparisons
+  IIRSOnly   vs VCA+FCLS  -0.788 [-1.362, -0.213]  t p=0.0127 Holm p=0.0357 Wilcoxon p=0.0371  A wins 1/10
+  SpatialDec vs VCA+FCLS  -0.797 [-1.371, -0.223]  t p=0.0119 Holm p=0.0357 Wilcoxon p=0.0371  A wins 1/10
+  IIRSOnlyAE vs VCA+FCLS  -0.176 [-0.739, +0.387]  t p=0.4969 Holm p=0.4969 Wilcoxon p=0.1602  A wins 2/10
+  IIRSOnlyAE vs PCA       -1.693 [-1.831, -1.555]  t p=0.0000 Holm p=0.0000 Wilcoxon p=0.0020  A wins 0/10
+  VCA+FCLS   vs PCA       -1.517 [-1.970, -1.064]  t p=0.0000 Holm p=0.0001 Wilcoxon p=0.0020  A wins 0/10
