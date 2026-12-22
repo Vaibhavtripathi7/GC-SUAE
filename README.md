@@ -1,187 +1,249 @@
 # GC-SUAE
 
-### Geologically-Constrained Spectral Unmixing Autoencoder for Unsupervised Lunar Mineral Mapping via Multimodal Spatial Cross-Attention
+### Does multimodal fusion help unsupervised lunar mineral unmixing? A controlled study on Chandrayaan-2 IIRS data
 
 ![Python](https://img.shields.io/badge/Python-3.10%2B-blue)
 ![PyTorch](https://img.shields.io/badge/PyTorch-2.0%2B-orange)
 ![License](https://img.shields.io/badge/License-MIT-green)
-![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20Colab-lightgrey)
+![Platform](https://img.shields.io/badge/Platform-Linux-lightgrey)
+
+GC-SUAE (Geologically Constrained Spectral Unmixing Autoencoder) is an unsupervised autoencoder with a Linear Mixing Model decoder. It fuses Chandrayaan-2 IIRS reflectance with TMC-2 terrain and a Kaguya Multiband Imager FeO map through spatial cross-attention. This repository holds the model, the controls needed to test whether that fusion helps, and the leak-free evaluation that answers the question.
+
+**Short answer: on this scene, it does not.** Under 10-fold spatial block cross-validation:
+
+- Attention fusion, early fusion, no fusion and fusion with shuffled auxiliary inputs all reconstruct held-out spectra equally well.
+- Fusion makes the latent clusters more spatially coherent, but only because the clusters start following the FeO and terrain maps. The shuffled control removes the gain without changing reconstruction.
+- The real improvement over the first version comes from the decoder: reading the fused feature map instead of a pooled 128-d vector lowers held-out spectral angle by 2.4°, in every fold.
+- The physical LMM constraint costs 0.6°, and classical VCA + FCLS still reconstructs held-out spectra better than the constrained network.
 
 
-## Introduction
+## Background
 
-Mapping lunar mineral composition from orbit is harder than it looks. Each pixel in a hyperspectral image captures a mixture of minerals, but the spectrum you measure is not purely a function of what minerals are present. It also depends on how steep the terrain is, how badly the surface has been weathered by micrometeorites and solar wind, and whether thermal emission is contaminating the longer wavelengths. Methods that work from spectral data alone cannot separate mineralogy from these confounding physical effects.
+Mapping lunar mineral composition from orbit is harder than it looks. Each pixel in a hyperspectral image captures a mixture of minerals, but the spectrum you measure is not purely a function of what minerals are present. It also depends on how steep the terrain is, how badly the surface has been weathered by micrometeorites and solar wind, and whether thermal emission is contaminating the longer wavelengths.
 
-GC-SUAE addresses this by jointly processing three physically independent measurements: Chandrayaan-2 IIRS hyperspectral reflectance (86 bands, 800–2500 nm), TMC-2 terrain morphology (elevation, slope, aspect), and Clementine iron abundance maps. The core idea is that terrain and geochemistry constrain mineral identity from directions completely independent of reflectance. Steep crater walls tend to expose subsurface orthopyroxene and olivine. Flat maria host clinopyroxene and ilmenite. Iron abundance directly tracks ferrous mineral presence. These are not redundant signals; they resolve ambiguities that spectra alone cannot.
+The idea behind GC-SUAE was to give the network more than spectra: TMC-2 terrain (elevation, slope, aspect) and an orbital FeO map. Steep crater walls can expose subsurface material, flat maria host pyroxene- and ilmenite-bearing basalts, and iron abundance tracks ferrous minerals. Rather than collapsing these auxiliary signals into one global vector, GC-SUAE fuses them through spatial cross-attention, so local context at crater rims, slope transitions and compositional boundaries is kept rather than averaged away.
 
-Rather than collapsing these auxiliary signals into a single global context vector, GC-SUAE fuses them through pixel-wise spatial cross-attention. Each pixel in the IIRS feature map attends to the terrain and geochemical features at its own spatial location, so local context at crater rims, slope transitions, and compositional boundaries is preserved rather than averaged away.
+Whether that context actually helps unsupervised unmixing is an empirical question, and it is less obvious than it looks. Orbital FeO maps are themselves derived from reflectance, so the spectra may already contain their information. That is what this study tests.
 
-The decoder enforces physically valid outputs through a Linear Mixing Model constraint. Abundance fractions are non-negative and sum to one by construction, not as a soft penalty, and learned endmember spectra are kept within the physical reflectance range throughout training.
+
+## How this project changed
+
+The first version of this repository reported that GC-SUAE and pooled-attention fusion beat unimodal and naive-fusion baselines on clustering scores (Silhouette, Davies-Bouldin). Those runs used a random split of overlapping patches, and no control told apart "fusion helps unmixing" from "the latent space copies the auxiliary maps".
+
+When I re-ran everything with spatial block cross-validation, a no-fusion control and a shuffled-input control, the conclusion reversed. The original numbers are kept in `results/ablation_results.json` for the record. Everything below comes from the controlled runs.
+
+What changed between the two versions:
+
+- **Registration.** The auxiliary rasters are now placed per pixel from the IIRS location cube (`scripts/register_aux.py`). This replaces the old lon/lat rectangle fit in `scripts/preprocess_data.py`.
+- **FeO source.** The FeO map is the Kaguya MI product (Lemelin et al.), with its coverage-gap fill value masked.
+- **Split.** Patches of 64 px at a stride of 32 overlap their neighbours, so a random split puts the same pixels in training and test data. Block cross-validation shares none.
+- **Controls.** No fusion, early fusion, shuffled auxiliary inputs, an unconstrained decoder and classical VCA + FCLS, all trained and scored the same way.
+- **Decoder.** A spatial mode for the LMM decoder, and endmembers initialised from k-means of training spectra.
+- **TAGCL**, the terrain-aware contrastive loss of the first version, is still in `losses/tagcl.py` but is switched off in every run reported here.
 
 
 ## Results
 
-All experiments were run on a Chandrayaan-2 IIRS scene covering the southern near-side lunar highlands (24.79°S–39.64°S, 15.97°E–16.99°E), a predominantly anorthositic highland region where 86.6% of pixels fall within the 1–5 wt% FeO range. Six model variants were trained under identical conditions: same dataset, same optimizer, same random seed, same hardware.
+One Chandrayaan-2 IIRS strip of the southern near-side (24.8°S–39.6°S, 16.0°E–17.0°E), 452 patches of 64 × 64 pixels, 10 spatial block cross-validation folds. Every network was trained for 100 epochs with the same optimiser and schedule, seeded by fold.
 
-| Method | Silhouette ↑ | DB Index ↓ | SAM (°) ↓ |
+### Held-out reconstruction and latent clusters
+
+| Model | Fusion | Decoder | Params | Test SAM (°) ↓ | Coherence ↑ | Silhouette ↑ | DB ↓ |
+|:---|:---|:---|:---:|:---:|:---:|:---:|:---:|
+| PCA, 6 components | – | linear | – | **1.97 ± 0.39** | – | – | – |
+| VCA + FCLS | – | linear, fixed endmembers | – | 3.48 ± 0.69 | – | – | – |
+| Pooled-vector attention | pooled vectors | unconstrained, from z | 2.9M | 7.56 ± 1.19 | 0.504 | 0.364 | 0.847 |
+| GC-SUAE, pooled decoder | attention | LMM, from z | 16.8M | 6.70 ± 1.25 | 0.466 | 0.189 | 1.520 |
+| GC-SUAE | attention | LMM, spatial | 8.3M | 4.28 ± 0.72 | 0.686 | 0.394 | 0.855 |
+| ↳ shuffled auxiliary inputs | attention | LMM, spatial | 8.3M | 4.28 ± 0.72 | 0.128 | 0.405 | 0.860 |
+| Early fusion | input stacking | LMM, spatial | 7.1M | 4.34 ± 0.73 | 0.714 | 0.431 | 0.761 |
+| No fusion (IIRS only) | none | LMM, spatial | 7.1M | 4.27 ± 0.71 | 0.617 | 0.399 | 0.776 |
+| No fusion, unconstrained | none | unconstrained, spatial | 7.2M | 3.66 ± 0.47 | 0.650 | 0.406 | 0.817 |
+
+Test SAM is the mean spectral angle on the held-out block, mean ± sd over folds. The cluster scores come from k-means (k = 10) on the latents of all patches, so they describe the learned representation rather than held-out performance. Coherence is the share of neighbouring patches in the same cluster; chance is about 0.1.
+
+![Held-out test SAM per fold](./docs/results_sam.png)
+
+### Paired comparisons (held-out SAM, first minus second)
+
+| Comparison | ΔSAM (°) [95% CI] | Holm p | First better |
 |:---|:---:|:---:|:---:|
-| Unimodal-2DCNN | 0.168 | 1.503 | 6.59 |
-| Unimodal-3DCNN | 0.186 | 1.453 | 6.86 |
-| EarlyFusion | 0.182 | 1.468 | 6.68 |
-| LateFusion | 0.198 | 1.382 | 6.85 |
-| PooledAttnFusion | 0.395 | 0.732 | 7.96 |
-| GC-SUAE w/ TAGCL | 0.032 | 3.649 | 29.3 |
-| **GC-SUAE w/o TAGCL** | **0.254** | **1.285** | **23.5** |
+| Attention fusion − no fusion | +0.01 [−0.10, +0.11] | 1.00 | 9/10 |
+| Early fusion − no fusion | +0.07 [−0.09, +0.22] | 1.00 | 5/10 |
+| Attention fusion − shuffled | 0.00 [−0.03, +0.03] | 1.00 | 3/10 |
+| Spatial − pooled LMM decoder | −2.42 [−2.84, −2.00] | < 0.001 | 10/10 |
+| LMM − unconstrained decoder | +0.61 [+0.40, +0.82] | < 0.001 | 0/10 |
+| No-fusion LMM network − VCA + FCLS | +0.79 [+0.21, +1.36] | 0.036 | 1/10 |
+| No-fusion unconstrained − VCA + FCLS | +0.18 [−0.39, +0.74] | 0.50 | 2/10 |
 
-Attention-based fusion models substantially outperform all unimodal and naive fusion baselines. The Silhouette gap between LateFusion (the best non-attention baseline) and GC-SUAE w/o TAGCL is over 0.05 points, a difference that holds consistently across both clustering metrics. GC-SUAE with spatial cross-attention outperforms every non-attention baseline on Silhouette and DB index.
+Attention fusion is lower than no fusion in nine folds, but by a median of 0.02°, and higher by 0.42° in the tenth. Any effect is at most a few hundredths of a degree.
 
-TAGCL collapses on this scene because 86.6% of pixels fall within the same 1–5 wt% FeO bin, making contrastive positive pair construction degenerate. Almost every pair qualifies as positive and the loss cannot learn discriminative representations. This is a scene-specific data quality issue, not an architectural flaw. On geochemically varied terrain like mare-highland transitions where FeO gradients are steep, TAGCL is expected to work as intended.
+### What the clustering scores measure
 
-A fourth metric, mineral identification accuracy against a synthetic RELAB endmember library, was evaluated and produced zero matches across all models. This is not a representation failure. The clustering metrics above confirm meaningful latent structure is being learned. The zero result reflects a calibration gap between laboratory reference spectra and real orbital data: space weathering suppresses absorption band depth, thermal emission contaminates wavelengths above 2000 nm, and instrument response differences between laboratory and orbital conditions are not captured in synthetic endmembers. Accurate mineral identification from IIRS requires scene-derived endmembers extracted directly from the data using N-FINDR or Vertex Component Analysis, which is a clear direction for future work.
+Fusion raises spatial coherence (no fusion 0.617, attention 0.686, early 0.714). Shuffling the auxiliary inputs drops it to 0.128, close to chance, while held-out reconstruction does not move. The auxiliary heads train the latent vector to predict the FeO and elevation maps, so the clusters follow whatever maps the model is given. **A clustering score alone cannot show that fusion improves mineral mapping**, so any fusion study in this setting should report a shuffled-input control.
 
-Full metrics are in `results/ablation_results.json`.
+### Agreement with Kaguya mineral maps
+
+The no-fusion model's abundances were compared with the Kaguya MI plagioclase, olivine, orthopyroxene and clinopyroxene maps at 610,304 pixels, using linear models scored on held-out pixels:
+
+| Features | Across regions, mean R² | Within region, 1.3 km cells, mean R² |
+|:---|:---:|:---:|
+| 6 LMM abundances | −0.58 | 0.18 |
+| 6 principal components | −0.48 | 0.29 |
+| All 86 bands | −0.17 | 0.17 |
+
+No linear relation learned on the training blocks transfers to the test block, not even from the full spectrum. Within a region, the abundances carry less Kaguya-related information than six principal components of the same spectra (PCA better in 9/10 folds). Kaguya MI has nine bands, and its mineral maps come from a Hapke-model lookup constrained by FeO, so it can support a coarse comparison but is not pixel-level ground truth for this strip.
+
+### Limitations
+
+One IIRS strip, one number of endmembers (K = 6) and the linear mixing model. The scene is moderately iron-rich with limited relief, so fusion could behave differently over sharp mare–highland contacts. VCA's heaviest screening level was picked in 8 of 10 folds, so it may do slightly better with stronger screening.
 
 
-## Architecture
+## Model
 
-![arch-diagram](./docs/gc_suae_architecture_v7(1).png)
+![GC-SUAE architecture](./docs/architecture.png)
 
-Three modality-specific encoders produce feature maps at H/4 × W/4 resolution. Two sequential Spatial Cross-Attention modules fuse terrain then geochemistry into the IIRS representation, with each pixel attending to its own location in the auxiliary maps rather than a scene-wide average. The fused features are compressed to a 128-dimensional latent vector and decoded through transposed convolutions back to full spatial resolution.
+**Encoders.** The IIRS encoder applies a 1 × 1 convolution as its stem, mixing spectral bands at each pixel before any spatial processing, followed by two residual stages with max pooling, giving a 256 × 16 × 16 feature map. Terrain (elevation, slope, aspect) and FeO each have a lightweight encoder projected to the same shape.
 
-Spatial Cross-Attention uses IIRS features as query and auxiliary modality features as key and value. A residual connection ensures terrain context is added to spectral identity rather than replacing it, so the spectral signal is never discarded during fusion.
+**Spatial cross-attention.** Two modules fuse terrain, then FeO, into the IIRS features. IIRS features are the query and the auxiliary features the key and value, over all 256 positions, with 8 heads, a learned positional embedding on query and key, and group normalisation. The residual connection adds terrain context to spectral identity rather than replacing it.
 
-The LMM decoder enforces abundance non-negativity via softplus activation, sum-to-one via exact L1 normalisation, and constrains learned endmember spectra to [0, 1] via sigmoid parameterisation, all by construction with no approximation.
+**LMM decoder.** Abundances are non-negative through softplus and sum to one through exact L1 normalisation, by construction rather than as a soft penalty. Endmember spectra are kept in [0, 1] through a sigmoid, initialised from k-means of the training spectra and trained with a ten times higher learning rate. The reconstruction is the abundance-weighted sum of endmembers at every pixel. In the pooled mode the decoder reads the 128-d latent vector; in the spatial mode it reads the fused feature map directly.
 
-TAGCL constructs contrastive positive pairs from patches sharing joint proximity in both FeO abundance and terrain slope. The AND-gate means both conditions must hold simultaneously, grounding the contrastive signal in two independent physical measurements rather than one. A MoCo-style momentum encoder with queue size 4096 provides a large and consistent set of negative pairs.
+**Auxiliary heads** decode FeO and elevation from the latent vector. They are kept in every variant, including no fusion, so input fusion is the only thing that differs between the fusion variants.
+
+**Loss.** MSE + 0.1 SAM + 0.05 elevation MSE + 0.1 FeO MSE + 0.2 LMM penalty (0 for the unconstrained head).
+
+**Training.** AdamW (lr 1e-4, weight decay 1e-5), 5 warm-up epochs then cosine decay, batch 4 with 4-step gradient accumulation, gradient clipping at 1.0, mixed precision, 100 epochs, best validation-loss checkpoint. All runs fit on a 6 GB laptop GPU (RTX 4050).
 
 
-## Repository Structure
+## Evaluation protocol
+
+**Spatial block cross-validation.** The strip is cut along its rows into 10 contiguous blocks with roughly equal patch counts. In fold k, block k is the test block and block (k + 5) mod 10 the validation block. Training patches within one patch length of a held-out patch are dropped, as are validation patches that overlap the test block, so no pixel is shared between splits. Each fold has 340–354 training, 42–51 validation and 42–51 test patches.
+
+**Statistics.** Models are paired by fold: mean difference with a 95% t interval, a paired t-test, a Wilcoxon signed-rank test, and Holm-adjusted p-values within each family of comparisons.
+
+**Classical baselines.** VCA extracts 6 endmembers from 200,000 training-block pixels and FCLS unmixes every test pixel. Run directly, VCA can pick shadowed and clipped pixels as endmembers, so the darkest, brightest and worst-fitting q% of training pixels are set aside (q ∈ {0, 1, 2, 5}) and the best of 20 runs per level is kept, chosen on training pixels only. PCA with 6 components is the best unconstrained rank-6 linear reconstruction.
+
+
+## Repository structure
 
 ```
 GC-SUAE/
 ├── configs/
-│   ├── ablation.yaml                   # Training config for all six model variants
-│   └── gcsuae_default.yaml             # Default single-model GC-SUAE training config
+│   ├── ablation.yaml                # Data settings and every model variant
+│   └── gcsuae_default.yaml          # Single-model training config
 ├── data/
-│   ├── dataset.py                      # Multimodal patch dataset with memory-mapped IIRS
-│   └── endmembers/
-│       ├── relab_lunar_6minerals.npy   # Synthetic RELAB-motivated endmember spectra (6×86)
-│       └── iirs_wavelengths.npy        # IIRS wavelength axis, 86 bands, 800 to 2500 nm
+│   └── dataset.py                   # Patch dataset, block split, normalisation
+├── docs/                            # README figures
 ├── losses/
-│   └── tagcl.py                        # TAGCL contrastive loss and combined training objective
+│   └── tagcl.py                     # Combined loss (TAGCL kept, disabled in reported runs)
 ├── models/
-│   └── architectures.py                # All six model variants and build_model factory
-├── notebooks/
-│   └── reproduction.ipynb              # End-to-end Colab notebook to reproduce all results
+│   └── architectures.py             # GC-SUAE, its variants and the baselines
 ├── results/
-│   └── ablation_results.json           # Ablation metrics for all six models
+│   ├── block_cv/                    # Per-fold metrics.json and the summary reports
+│   ├── block_cv_shuffled/           # Shuffled-auxiliary control, per fold
+│   └── ablation_results.json        # First version's random-split run (superseded)
 ├── scripts/
-│   ├── prepare_endmembers.py           # Generate synthetic RELAB endmember library
-│   ├── preprocess_data.py              # Align IIRS, DEM, and FeO to a common spatial grid
-│   ├── run_ablation.py                 # Train all six variants sequentially and evaluate
-│   └── train.py                        # Train a single GC-SUAE model from a config
-├── tests/
-│   └── test_models.py                  # 19 unit tests covering all model variants
-├── utils/
-│   ├── evaluation.py                   # Clustering metrics and mineral identification
-│   └── trainer.py                      # Training loop with cosine annealing and checkpointing
-└── pyproject.toml                      # Package definition, install with pip install -e .
+│   ├── register_aux.py              # Per-pixel registration of DEM and FeO onto the IIRS grid
+│   ├── fetch_kaguya_minerals.py     # Scene window of the Kaguya MI mineral maps
+│   ├── run_ablation.py              # Train and evaluate variants (random or block split)
+│   ├── compare_cv.py                # Paired statistics across folds
+│   ├── run_classical_baselines.py   # VCA + FCLS and PCA under the same folds
+│   ├── validate_kaguya.py           # Abundances against Kaguya mineral maps
+│   ├── aggregate_seeds.py           # Mean ± sd over seeds for random-split runs
+│   ├── train.py                     # Train a single model from a config
+│   ├── prepare_endmembers.py        # Synthetic library used by the first version
+│   └── preprocess_data.py           # First version's alignment (superseded by register_aux.py)
+├── tests/                           # Unit tests: models, split, metrics, classical baselines
+└── utils/
+    ├── evaluation.py                # SAM, clustering metrics, spatial coherence
+    └── trainer.py                   # Training loop, warm-up and cosine schedule, checkpoints
 ```
 
 
 ## Data
 
-The raw data files are not included in this repository due to size. Three files are required from two sources.
+The raw data is not included because of its size.
 
-Chandrayaan-2 IIRS Level-2 reflectance is available from the ISRO PRADAN portal at https://pradan.issdc.gov.in. Create a free account and navigate to Chandrayaan-2 → IIRS → Level-2. The data comes as two files that must always be kept together: a `.hdr` header and a `.qub` data cube. Total size is approximately 1.5 GB.
+- **Chandrayaan-2 IIRS reflectance** from ISRO's PRADAN portal (https://pradan.issdc.gov.in), Chandrayaan-2 → IIRS. This study uses `ch2_iir_ndi_20200703T1535029218`. Keep the `.hdr` and `.qub` reflectance cube together, and also download the location cube `*_d_loc_d18_ard.img` with its `.hdr`, which gives every pixel's longitude and latitude.
+- **TMC-2 DTM** from the same portal, Chandrayaan-2 → TMC-2, as a GeoTIFF covering the IIRS strip.
+- **Kaguya MI FeO** (`FeOWeightPercent`, 512 pixels per degree, Lemelin et al.) from the USGS Astrogeology Lunar MI mineral maps, cropped to the scene as a GeoTIFF. The mineral maps for the Kaguya comparison are fetched by `scripts/fetch_kaguya_minerals.py`, which reads only the scene window of the 38 GB mosaics.
 
-The TMC-2 Digital Elevation Model is available from the same PRADAN portal under Chandrayaan-2 → TMC-2 → Level-2 DTM. Download the GeoTIFF covering the same geographic area as your IIRS scene. The preprocessing script handles spatial alignment to the IIRS grid automatically. Size is approximately 50 MB.
-
-The Clementine UVVIS FeO abundance map is available from the NASA Planetary Data System at https://pds-geosciences.wustl.edu/missions/clementine. This is a global map and the preprocessing script will crop it to your IIRS scene bounds automatically. Size is approximately 20 MB.
+Put the IIRS files under `data/raw/` and point `configs/ablation.yaml` at them.
 
 
 ## Installation
 
-Python 3.10 or later is required. Clone the repository and install in editable mode:
+Python 3.10 or later:
 
 ```bash
 git clone https://github.com/Vaibhavtripathi7/GC-SUAE.git
 cd GC-SUAE
-pip install -e .
-```
-
-To verify the installation run the unit tests:
-
-```bash
-python -m pytest tests/ -v
-# Expected: 19 passed
+pip install -e ".[dev]"
+python -m pytest tests/
 ```
 
 
-## Reproducing Results
+## Reproducing the results
 
-A complete notebook is at `notebooks/reproduction.ipynb`, developed and tested on Google Colab with a T4 GPU. The four steps below reproduce the full ablation from scratch.
-
-**Step 1: Generate the endmember library.** This creates both endmember files under `data/endmembers/` and takes about five seconds.
+**1. Register the auxiliary rasters onto the IIRS grid.** Writes `data/processed/aligned_tmc2_dem.tif` and `aligned_elemental_map.tif`.
 
 ```bash
-python scripts/prepare_endmembers.py
-```
-
-**Step 2: Preprocess and align the three modalities.** This reads the IIRS data cube, reprojects the DEM and FeO map to the IIRS spatial grid, and writes aligned GeoTIFFs to `data/processed/`.
-
-```bash
-python scripts/preprocess_data.py \
-    --iirs_hdr /path/to/data.hdr \
-    --iirs_qub /path/to/data.qub \
-    --tmc_dem  /path/to/dem.tif \
-    --feo_map  /path/to/feo.tif \
+python scripts/register_aux.py \
+    --loc data/raw/ch2_iir_ndi_20200703T1535029218_d_loc_d18_ard.img \
+    --dem /path/to/tmc2_dtm.tif \
+    --feo /path/to/kaguya_feo_scene.tif \
     --output_dir data/processed/
 ```
 
-**Step 3: Run the full ablation.** This trains all six model variants sequentially. If a run is interrupted, simply restart it. Completed models are detected via saved checkpoint files and skipped automatically. Training takes approximately three to four hours on a T4 GPU.
+**2. Train every variant in each fold.** Completed models are detected from their saved checkpoints and skipped on restart.
 
 ```bash
-python scripts/run_ablation.py --config configs/ablation.yaml
+for k in $(seq 0 9); do
+  python scripts/run_ablation.py --config configs/ablation.yaml --split block --fold $k --seed $k \
+    --models pooled_attn_fusion,gcsuae_no_tagcl,gcsuae_spatial_no_tagcl,gcsuae_iirs_only_spatial,gcsuae_early_spatial,gcsuae_iirs_only_spatial_ae \
+    --output-dir outputs/v3_blockcv/fold$k
+  python scripts/run_ablation.py --config configs/ablation.yaml --split block --fold $k --seed $k \
+    --shuffle-aux --models gcsuae_spatial_no_tagcl \
+    --output-dir outputs/v3_blockcv_shuffled/fold$k
+done
 ```
 
-**Step 4: Inspect results.** Results are written to `outputs/ablation/ablation_results.json` when all models finish.
+**3. Classical baselines, paired statistics and the Kaguya comparison.**
 
-```python
-import json
+```bash
+python scripts/run_classical_baselines.py --root outputs/v3_blockcv
+python scripts/compare_cv.py --root outputs/v3_blockcv --shuffled-root outputs/v3_blockcv_shuffled
+python scripts/fetch_kaguya_minerals.py \
+    --loc data/raw/ch2_iir_ndi_20200703T1535029218_d_loc_d18_ard.img --out data/processed/kaguya
+python scripts/validate_kaguya.py --config configs/ablation.yaml \
+    --loc data/raw/ch2_iir_ndi_20200703T1535029218_d_loc_d18_ard.img \
+    --kaguya-dir data/processed/kaguya --cv-root outputs/v3_blockcv
+```
 
-with open('outputs/ablation/ablation_results.json') as f:
-    results = json.load(f)
+The paired statistics can be recomputed from the committed metrics without any training:
 
-print(f"{'Method':<28} {'Silhouette':>12} {'DB Index':>10} {'SAM (°)':>9}")
-print('─' * 62)
-for model, m in results.items():
-    print(f"{model:<28} {m['silhouette_score']:>12.4f} "
-          f"{m['davies_bouldin_index']:>10.4f} "
-          f"{m['mean_sam_deg']:>9.3f}")
+```bash
+python scripts/compare_cv.py --root results/block_cv --shuffled-root results/block_cv_shuffled
 ```
 
 
 ## Citation
 
-If you use this code or build on this work, please cite:
-
 ```bibtex
 @misc{tripathi2026gcsuae,
-  title  = {{GC-SUAE}: Geologically-Constrained Spectral Unmixing Autoencoder
-            for Unsupervised Lunar Mineral Mapping via Multimodal Spatial Cross-Attention},
+  title  = {Does Multimodal Fusion Help Unsupervised Lunar Mineral Unmixing?
+            A Controlled Study on Chandrayaan-2 IIRS Data},
   author = {Tripathi, Vaibhav},
   year   = {2026},
   url    = {https://github.com/Vaibhavtripathi7/GC-SUAE}
 }
 ```
 
-This work builds directly on the following papers. Bioucas-Dias et al. (IEEE JSTARS 2012) for spectral unmixing foundations and the Linear Mixing Model formulation. Khosla et al. (NeurIPS 2020) for the supervised InfoNCE loss used in TAGCL. He et al. (CVPR 2020) for the MoCo momentum encoder architecture. Chauhan et al. (Icarus 2023) for the Chandrayaan-2 IIRS dataset and lunar mapping context. Kodikara et al. (arXiv 2024) for the lunar hyperspectral unmixing baseline.
-
 
 ## Acknowledgements
 
-Chandrayaan-2 IIRS and TMC-2 data are provided by the Indian Space Research Organisation (ISRO) through the PRADAN portal. The Clementine UVVIS FeO abundance map is provided by NASA through the Planetary Data System. Synthetic endmember spectra in this repository are motivated by the RELAB spectral library maintained by Brown University.
+Chandrayaan-2 IIRS and TMC-2 data are provided by the Indian Space Research Organisation (ISRO) through the PRADAN portal. The Kaguya Multiband Imager FeO and mineral products are from JAXA's SELENE mission, processed by Lemelin et al. and distributed by the USGS Astrogeology Science Center.
 
 
 ## License
