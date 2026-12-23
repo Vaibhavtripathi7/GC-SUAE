@@ -211,44 +211,53 @@ def holm(p):
 
 
 def summarise(root, folds):
-    def sam(sub):
-        return np.array([json.load(open(os.path.join(root, f"fold{k}", sub, "metrics.json")))["mean_sam_deg"]
+    def load(sub, key):
+        return np.array([json.load(open(os.path.join(root, f"fold{k}", sub, "metrics.json")))[key]
                          for k in folds])
 
-    models = {
-        "VCA+FCLS":            sam("vca_fcls"),
-        "PCA":                 sam("pca"),
-        "IIRSOnly":            sam("gc_suae_iirsonly_spatialdec"),
-        "SpatialDec":          sam("gc_suae_spatialdec_notagcl"),
-        "IIRSOnlyAE":          sam("gc_suae_iirsonly_spatialae"),
-        "PooledAttn":          sam("pooledattnfusion"),
+    subs = {
+        "VCA+FCLS":   "vca_fcls",
+        "PCA":        "pca",
+        "IIRSOnly":   "gc_suae_iirsonly_spatialdec",
+        "SpatialDec": "gc_suae_spatialdec_notagcl",
+        "IIRSOnlyAE": "gc_suae_iirsonly_spatialae",
+        "PooledAttn": "pooledattnfusion",
     }
     pairs = [("IIRSOnly", "VCA+FCLS"), ("SpatialDec", "VCA+FCLS"),
              ("IIRSOnlyAE", "VCA+FCLS"), ("IIRSOnlyAE", "PCA"), ("VCA+FCLS", "PCA")]
-
-    lines = [f"Held-out test SAM (deg), {len(folds)} block-CV folds, mean ± sd"]
-    lines += [f"  {m:22s} {v.mean():.3f} ± {v.std(ddof=1):.3f}" for m, v in models.items()]
-    lines.append("\nPaired differences (positive = A has lower SAM), Holm over these comparisons")
-    rows, ps = [], []
     ratio = np.mean([
         (lambda m: m["n_test_patches"] / m["n_train_patches"])(
             json.load(open(os.path.join(root, f"fold{k}", "pca", "metrics.json"))))
         for k in folds])
-    lines.append(f"(corrected resampled t-test, n_test/n_train = {ratio:.4f})")
-    for a, b in pairs:
-        d = models[b] - models[a]
-        n = len(d)
-        var = d.var(ddof=1) * (1.0 / n + ratio)
-        half = stats.t.ppf(0.975, n - 1) * np.sqrt(var)
-        p = float(2 * stats.t.sf(abs(d.mean()) / np.sqrt(var), n - 1))
-        rows.append((a, b, d.mean(), half, p, stats.wilcoxon(d).pvalue, int((d > 0).sum())))
-        ps.append(p)
-    for (a, b, m, half, p, pw, wins), ph in zip(rows, holm(np.array(ps))):
-        lines.append(f"  {a:10s} vs {b:9s} {m:+.3f} [{m - half:+.3f}, {m + half:+.3f}]  "
-                     f"corr. t p={p:.4f} Holm p={ph:.4f} Wilcoxon p={pw:.4f}  A wins {wins}/{len(d)}")
+
+    lines = []
+    for key, label, fmt in (("mean_sam_deg", "SAM (deg)", "{:+.3f}"),
+                            ("mean_mse", "MSE", "{:+.3e}")):
+        models = {m: load(sub, key) for m, sub in subs.items()}
+        f = fmt.replace("+", "")
+        lines.append(f"Held-out test {label}, {len(folds)} block-CV folds, mean ± sd")
+        lines += [f"  {m:22s} {f.format(v.mean())} ± {f.format(v.std(ddof=1))}"
+                  for m, v in models.items()]
+        lines.append(f"Paired differences in {label} (positive = A lower), "
+                     f"corrected resampled t-test (n_test/n_train = {ratio:.4f}), "
+                     "Holm over these comparisons")
+        rows, ps = [], []
+        for a, b in pairs:
+            d = models[b] - models[a]
+            n = len(d)
+            var = d.var(ddof=1) * (1.0 / n + ratio)
+            half = stats.t.ppf(0.975, n - 1) * np.sqrt(var)
+            p = float(2 * stats.t.sf(abs(d.mean()) / np.sqrt(var), n - 1))
+            rows.append((a, b, d.mean(), half, p, stats.wilcoxon(d).pvalue, int((d > 0).sum()), n))
+            ps.append(p)
+        for (a, b, m, half, p, pw, wins, n), ph in zip(rows, holm(np.array(ps))):
+            lines.append(f"  {a:10s} vs {b:9s} {fmt.format(m)} [{fmt.format(m - half)}, "
+                         f"{fmt.format(m + half)}]  corr. t p={p:.4f} Holm p={ph:.4f} "
+                         f"Wilcoxon p={pw:.4f}  A wins {wins}/{n}")
+        lines.append("")
     text = "\n".join(lines)
     print("\n" + text)
-    open(os.path.join(root, "classical_baselines.txt"), "w").write(text + "\n")
+    open(os.path.join(root, "classical_baselines.txt"), "w").write(text)
 
 
 def main():

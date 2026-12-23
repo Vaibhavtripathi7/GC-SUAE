@@ -206,9 +206,9 @@ def compute_sam_reconstruction(
 
     mean_sam = sam_sum / n_px
     return {
-        "mean_sam_rad": round(mean_sam, 5),
-        "mean_mse":     round(se_sum / n_val, 6),
-        "mean_sam_deg": round(float(np.degrees(mean_sam)), 3),
+        "mean_sam_rad": float(mean_sam),
+        "mean_mse":     float(se_sum / n_val),
+        "mean_sam_deg": float(np.degrees(mean_sam)),
     }
 
 

@@ -106,6 +106,11 @@ def holm(pvals):
     return adj
 
 
+def fmt(key):
+    """MSE sits near 1e-4, so fixed three decimals would print it as zero."""
+    return ".3e" if key == "mean_mse" else ".3f"
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", required=True)
@@ -137,13 +142,15 @@ def main():
 
     print("Per-model mean ± sd over folds")
     for key, name, _ in METRICS:
+        f = fmt(key)
         cells = []
         for m in runs:
             v = np.array([runs[m][k][key] for k in folds])
-            cells.append(f"{m} {v.mean():.3f}±{v.std(ddof=1):.3f}")
+            cells.append(f"{m} {v.mean():{f}}±{v.std(ddof=1):{f}}")
         print(f"  {name:22s} " + " | ".join(cells))
 
     for key, name, sign in METRICS:
+        f = "+" + fmt(key)
         print(f"\n{name}  (better = {'lower' if sign < 0 else 'higher'})")
         rows, ps = [], []
         for label, a, b, q in COMPARISONS:
@@ -160,7 +167,7 @@ def main():
             ps.append(p_t)
         for (label, m, half, p_t, p_w, wins, n, q), p_h in zip(rows, holm(np.array(ps))):
             verdict = "A better" if (p_h < 0.05 and m > 0) else ("B better" if (p_h < 0.05 and m < 0) else "no clear difference")
-            print(f"  {label:26s} A-better by {m:+.3f} [95% CI {m - half:+.3f}, {m + half:+.3f}]  "
+            print(f"  {label:26s} A-better by {m:{f}} [95% CI {m - half:{f}}, {m + half:{f}}]  "
                   f"corr. t p={p_t:.4f} Holm p={p_h:.4f} Wilcoxon p={p_w:.4f}  A wins {wins}/{n}  -> {verdict}")
             print(f"  {'':26s} ({q})")
 

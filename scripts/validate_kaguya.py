@@ -45,6 +45,7 @@ from torch.utils.data import DataLoader
 
 from data.dataset import block_split_indices, dataset_from_config
 from models.architectures import build_model
+from scripts.compare_cv import corrected_ttest
 
 MINERALS = ["PlagioclasePercent", "OlivinePercent", "OrthopyroxenePercent", "ClinopyroxenePercent"]
 MODEL_DIR = "gc_suae_iirsonly_spatialdec_noaux"
@@ -139,6 +140,7 @@ def main():
     # LMM model never saw these pixels; fitting inside one region sidesteps
     # offsets between regions that break transfer across them.
     win = {f: {m: [] for m in MINERALS} for f in ("abundances", "pca", "spectrum")}
+    ratios = []
 
     for k in range(args.folds):
         model = build_model("GC_SUAE", base).to(device).eval()
@@ -161,6 +163,7 @@ def main():
         ab /= np.maximum(cnt, 1)[..., None]
 
         tr, _, te, _ = block_split_indices(ds.indices, ps, seed=k, n_blocks=d.get("n_blocks", 10), fold=k)
+        ratios.append(len(te) / len(tr))
         m_tr = footprint(ds.indices, tr, ps, (H, W))
         m_te = footprint(ds.indices, te, ps, (H, W)) & ~m_tr
         ok = np.all([np.isfinite(kag[m]) for m in MINERALS], axis=0)
@@ -208,6 +211,10 @@ def main():
                     sc.append(fit_score(X[trm], y[trm], X[tem], y[tem])[0])
                 win[name][m].append(float(np.mean(sc)))
 
+    # The folds share most of their training data, so the paired differences
+    # use the corrected resampled t-test, as in compare_cv.py.
+    ratio = float(np.mean(ratios))
+    print(f"\nn_test/n_train = {ratio:.4f} (corrected resampled t-test)")
     print("\nHeld-out R^2 of Kaguya mineral maps (mean ± sd over folds)")
     summary = {}
     for m in MINERALS + ["mean"]:
@@ -216,15 +223,14 @@ def main():
         else:
             v = {f: np.array(res[f][m]) for f in res}
         diff = v["abundances"] - v["pca"]
-        p = stats.ttest_rel(v["abundances"], v["pca"]).pvalue
+        _, half, p = corrected_ttest(diff, ratio)
         pw = stats.wilcoxon(v["abundances"], v["pca"]).pvalue
         n = len(diff)
-        half = stats.t.ppf(0.975, n - 1) * diff.std(ddof=1) / np.sqrt(n)
         print(f"  {m:22s} abundances {v['abundances'].mean():.3f}±{v['abundances'].std(ddof=1):.3f}  "
               f"pca {v['pca'].mean():.3f}±{v['pca'].std(ddof=1):.3f}  "
               f"spectrum {v['spectrum'].mean():.3f}±{v['spectrum'].std(ddof=1):.3f}  "
               f"ab-pca {diff.mean():+.3f} [{diff.mean() - half:+.3f}, {diff.mean() + half:+.3f}] "
-              f"t p={p:.4f} W p={pw:.4f} ab wins {(diff > 0).sum()}/{n}")
+              f"corr. t p={p:.4f} W p={pw:.4f} ab wins {(diff > 0).sum()}/{n}")
         summary[m] = {f: v[f].tolist() for f in v}
     print("\nHeld-out Pearson r across regions (mean ± sd over folds)")
     for m in MINERALS + ["mean"]:
@@ -243,12 +249,12 @@ def main():
             v = {f: np.array(win[f][m]) for f in win}
         diff = v["abundances"] - v["pca"]
         n = len(diff)
-        half = stats.t.ppf(0.975, n - 1) * diff.std(ddof=1) / np.sqrt(n)
+        _, half, p = corrected_ttest(diff, ratio)
         print(f"  {m:22s} abundances {v['abundances'].mean():.3f}±{v['abundances'].std(ddof=1):.3f}  "
               f"pca {v['pca'].mean():.3f}±{v['pca'].std(ddof=1):.3f}  "
               f"spectrum {v['spectrum'].mean():.3f}±{v['spectrum'].std(ddof=1):.3f}  "
               f"ab-pca {diff.mean():+.3f} [{diff.mean() - half:+.3f}, {diff.mean() + half:+.3f}] "
-              f"t p={stats.ttest_rel(v['abundances'], v['pca']).pvalue:.4f} "
+              f"corr. t p={p:.4f} "
               f"W p={stats.wilcoxon(v['abundances'], v['pca']).pvalue:.4f} ab wins {(diff > 0).sum()}/{n}")
         summary["within_" + m] = {f: v[f].tolist() for f in v}
     if args.out:
