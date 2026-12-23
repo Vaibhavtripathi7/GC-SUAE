@@ -16,12 +16,15 @@ for each q in SCREEN_LEVELS, VCA runs N_RUNS times, and the endmember set with
 the lowest FCLS reconstruction SAM on a sample of training pixels is kept.
 The test block plays no part in either choice.
 
-Alongside it, "pca" is the best unconstrained rank-K linear reconstruction,
-fitted on the same training pixels.
+Alongside it, "pca" is the training mean plus the first K-1 principal
+components, fitted on the same training pixels. K endmembers under the
+sum-to-one constraint span a (K-1)-dimensional affine subspace, so this is the
+best least-squares reconstruction any K-endmember linear mixture can reach.
 
 Each writes <root>/fold<k>/<name>/metrics.json. The paired comparisons
 against the neural models go to <root>/classical_baselines.txt, as their own
-Holm family, so comparison.txt is unchanged.
+Holm family, so comparison.txt is unchanged. Intervals and p-values use the
+corrected resampled t-test (Nadeau and Bengio, 2003), as in compare_cv.py.
 
 Usage:
     python scripts/run_classical_baselines.py --root outputs/v3_blockcv
@@ -39,7 +42,7 @@ from scipy.optimize import nnls
 from torch.utils.data import DataLoader, Subset
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from data.dataset import LunarMultimodalDataset, block_split_indices  # noqa: E402
+from data.dataset import block_split_indices, dataset_from_config  # noqa: E402
 from utils.evaluation import compute_sam_reconstruction  # noqa: E402
 
 
@@ -180,11 +183,11 @@ def run_fold(dataset, fold, K, n_fit, n_check, root):
     E, vca_info = select_vca(Ytr, K, n_check, rng)
 
     mean_tr = Ytr.mean(axis=1, keepdims=True)
-    U = np.linalg.svd(Ytr - mean_tr, full_matrices=False)[0][:, :K]
+    U = np.linalg.svd(Ytr - mean_tr, full_matrices=False)[0][:, :K - 1]
 
     methods = {
         "vca_fcls": (lambda Y: E @ fcls(E, Y), vca_info),
-        "pca":      (lambda Y: mean_tr + U @ (U.T @ (Y - mean_tr)), {}),
+        "pca":      (lambda Y: mean_tr + U @ (U.T @ (Y - mean_tr)), {"n_components": K - 1}),
     }
     out = {}
     for name, (fn, extra) in methods.items():
@@ -227,15 +230,22 @@ def summarise(root, folds):
     lines += [f"  {m:22s} {v.mean():.3f} ± {v.std(ddof=1):.3f}" for m, v in models.items()]
     lines.append("\nPaired differences (positive = A has lower SAM), Holm over these comparisons")
     rows, ps = [], []
+    ratio = np.mean([
+        (lambda m: m["n_test_patches"] / m["n_train_patches"])(
+            json.load(open(os.path.join(root, f"fold{k}", "pca", "metrics.json"))))
+        for k in folds])
+    lines.append(f"(corrected resampled t-test, n_test/n_train = {ratio:.4f})")
     for a, b in pairs:
         d = models[b] - models[a]
-        half = stats.t.ppf(0.975, len(d) - 1) * d.std(ddof=1) / np.sqrt(len(d))
-        p = stats.ttest_rel(models[a], models[b]).pvalue
+        n = len(d)
+        var = d.var(ddof=1) * (1.0 / n + ratio)
+        half = stats.t.ppf(0.975, n - 1) * np.sqrt(var)
+        p = float(2 * stats.t.sf(abs(d.mean()) / np.sqrt(var), n - 1))
         rows.append((a, b, d.mean(), half, p, stats.wilcoxon(d).pvalue, int((d > 0).sum())))
         ps.append(p)
     for (a, b, m, half, p, pw, wins), ph in zip(rows, holm(np.array(ps))):
         lines.append(f"  {a:10s} vs {b:9s} {m:+.3f} [{m - half:+.3f}, {m + half:+.3f}]  "
-                     f"t p={p:.4f} Holm p={ph:.4f} Wilcoxon p={pw:.4f}  A wins {wins}/{len(d)}")
+                     f"corr. t p={p:.4f} Holm p={ph:.4f} Wilcoxon p={pw:.4f}  A wins {wins}/{len(d)}")
     text = "\n".join(lines)
     print("\n" + text)
     open(os.path.join(root, "classical_baselines.txt"), "w").write(text + "\n")
@@ -255,15 +265,7 @@ def main():
 
     import yaml
     data_cfg = yaml.safe_load(open(args.config))["data"]
-    dataset = LunarMultimodalDataset(
-        iirs_hdr=data_cfg["iirs_hdr"], iirs_qub=data_cfg["iirs_qub"],
-        dem_path=data_cfg["dem_path"], feo_path=data_cfg["feo_path"],
-        band_start=0, band_end=data_cfg.get("n_bands", 86),
-        patch_size=data_cfg.get("patch_size", 64), stride=data_cfg.get("stride", 32),
-        min_valid_fraction=data_cfg.get("min_valid_fraction", 1.0),
-        pixel_size_m=tuple(data_cfg.get("pixel_size_m", (79.8, 94.0))),
-        feo_max_valid=data_cfg.get("feo_max_valid", None),
-    )
+    dataset = dataset_from_config(data_cfg)
     lo, hi = (int(x) for x in args.folds.split("-"))
     folds = list(range(lo, hi + 1))
     for k in folds:

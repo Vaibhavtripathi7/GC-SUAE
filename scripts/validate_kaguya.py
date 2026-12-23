@@ -1,18 +1,24 @@
 """
 Validate per-pixel LMM abundances against Kaguya MI mineral maps.
 
-For each block-CV fold k, the fold's IIRS-only LMM model (which never sees
-DEM, FeO or any Kaguya product) produces abundance maps for the whole scene.
-A linear model with intercept is fitted from per-pixel features to each
-Kaguya mineral map (plagioclase, olivine, orthopyroxene, clinopyroxene) on
-pixels of the fold's training blocks and scored (R^2) on pixels of its test
+For each block-CV fold k, the fold's IIRS-only LMM model trained without the
+FeO and elevation heads (so no TMC-2 or Kaguya product reaches it, as input or
+as target) produces abundance maps for every patch-covered pixel. A ridge
+regression (standardised features, penalty chosen by internal leave-one-out)
+is fitted from per-pixel features to each Kaguya mineral map (plagioclase,
+olivine, orthopyroxene, clinopyroxene) on pixels of the fold's training blocks
+and scored (R^2, and Pearson r, which ignores offsets) on pixels of its test
 block. Features compared:
 
-    abundances   the model's n_minerals abundance maps
-    pca          the same number of principal components of the input
-                 spectra (PCA fitted on training pixels): an assumption-free
-                 summary of equal dimension
-    spectrum     all input bands: a linear ceiling
+    abundances   the model's 6 abundance maps (5 degrees of freedom, since
+                 they sum to one)
+    pca          5 principal components of the input spectra (PCA fitted on
+                 training pixels): a summary with the same degrees of freedom
+    spectrum     all input bands
+
+A second, within-region test averages the features and maps over 16 x 16
+pixel cells inside the fold's test block and cross-validates over five
+contiguous groups of cells along the strip.
 
 Kaguya windows come from scripts/fetch_kaguya_minerals.py; IIRS pixel
 coordinates from the IIRS *_d_loc_*_ard.img location cube.
@@ -37,11 +43,13 @@ from scipy import stats
 from scipy.ndimage import map_coordinates
 from torch.utils.data import DataLoader
 
-from data.dataset import LunarMultimodalDataset, block_split_indices
+from data.dataset import block_split_indices, dataset_from_config
 from models.architectures import build_model
 
 MINERALS = ["PlagioclasePercent", "OlivinePercent", "OrthopyroxenePercent", "ClinopyroxenePercent"]
-MODEL_DIR = "gc_suae_iirsonly_spatialdec"
+MODEL_DIR = "gc_suae_iirsonly_spatialdec_noaux"
+N_PCS = 5
+ALPHAS = np.logspace(-4, 4, 17)
 
 
 def read_loc(path, lines, samples):
@@ -75,9 +83,13 @@ def r2(y, yhat):
 
 
 def fit_score(Xtr, ytr, Xte, yte):
-    A = np.c_[Xtr, np.ones(len(Xtr))]
-    w, *_ = np.linalg.lstsq(A, ytr, rcond=None)
-    return r2(yte, np.c_[Xte, np.ones(len(Xte))] @ w)
+    """Held-out (R^2, Pearson r) of a standardised ridge fit."""
+    from sklearn.linear_model import RidgeCV
+    mu, sd = Xtr.mean(0), Xtr.std(0) + 1e-8
+    model = RidgeCV(alphas=ALPHAS).fit((Xtr - mu) / sd, ytr)
+    yhat = model.predict((Xte - mu) / sd)
+    r = float(np.corrcoef(yte, yhat)[0, 1]) if yhat.std() > 0 else 0.0
+    return r2(yte, yhat), r
 
 
 def main():
@@ -95,12 +107,7 @@ def main():
 
     cfg = yaml.safe_load(open(args.config))
     d = cfg["data"]
-    ds = LunarMultimodalDataset(
-        d["iirs_hdr"], d["iirs_qub"], d["dem_path"], d["feo_path"], band_start=0,
-        band_end=d.get("n_bands", 86), patch_size=d["patch_size"], stride=d["stride"],
-        min_valid_fraction=d.get("min_valid_fraction", 1.0),
-        pixel_size_m=tuple(d["pixel_size_m"]), feo_max_valid=d.get("feo_max_valid"),
-    )
+    ds = dataset_from_config(d)
     H, W, ps = ds.H, ds.W, ds.patch_size
     loader = DataLoader(ds, batch_size=8, shuffle=False, num_workers=2)
 
@@ -126,10 +133,11 @@ def main():
             "d_model": 256, "n_heads": 8, "spatial_decoder": True, "use_aux": False}
     rng = np.random.default_rng(0)
     res = {f: {m: [] for m in MINERALS} for f in ("abundances", "pca", "spectrum")}
+    res_r = {f: {m: [] for m in MINERALS} for f in ("abundances", "pca", "spectrum")}
     # Within-region test: cells of args.coarse x args.coarse pixels inside the
-    # fold's test block, 5-fold random CV of the linear map. The LMM model
-    # never saw these pixels; fitting inside one region sidesteps calibration
-    # offsets between Kaguya orbit strips that break transfer across regions.
+    # fold's test block, cross-validated over contiguous groups of cells. The
+    # LMM model never saw these pixels; fitting inside one region sidesteps
+    # offsets between regions that break transfer across them.
     win = {f: {m: [] for m in MINERALS} for f in ("abundances", "pca", "spectrum")}
 
     for k in range(args.folds):
@@ -164,14 +172,16 @@ def main():
         S = spec.reshape(-1, n_bands)
         mu = S[p_tr].mean(0)
         _, _, Vt = np.linalg.svd(S[p_tr] - mu, full_matrices=False)
-        P = (S - mu) @ Vt[:6].T
+        P = (S - mu) @ Vt[:N_PCS].T
         feats = {"abundances": ab.reshape(-1, 6), "pca": P, "spectrum": S}
 
         line = []
         for m in MINERALS:
             y = kag[m].ravel()
             for f, X in feats.items():
-                res[f][m].append(fit_score(X[p_tr], y[p_tr], X[p_te], y[p_te]))
+                sc, rr = fit_score(X[p_tr], y[p_tr], X[p_te], y[p_te])
+                res[f][m].append(sc)
+                res_r[f][m].append(rr)
             line.append(f"{m[:4]} ab {res['abundances'][m][-1]:.3f} pca {res['pca'][m][-1]:.3f} "
                         f"spec {res['spectrum'][m][-1]:.3f}")
         print(f"fold {k} (test px {len(p_te)}): " + " | ".join(line), flush=True)
@@ -185,14 +195,17 @@ def main():
             return a.mean(axis=(1, 3)).reshape(-1, a.shape[-1])
         cmask = cells((m_te & ok)[..., None].astype(np.float32))[:, 0] == 1.0
         cf = {name: cells(X.reshape(H, W, -1))[cmask] for name, X in feats.items()}
-        folds5 = rng.permutation(cmask.sum()) % 5
+        # Five contiguous groups of cells along the strip, so neighbouring
+        # cells rarely fall on both sides of a split.
+        n_cells = int(cmask.sum())
+        folds5 = (np.arange(n_cells) * 5) // n_cells
         for m in MINERALS:
             y = cells(np.nan_to_num(kag[m])[..., None])[cmask, 0]
             for name, X in cf.items():
                 sc = []
                 for g in range(5):
                     trm, tem = folds5 != g, folds5 == g
-                    sc.append(fit_score(X[trm], y[trm], X[tem], y[tem]))
+                    sc.append(fit_score(X[trm], y[trm], X[tem], y[tem])[0])
                 win[name][m].append(float(np.mean(sc)))
 
     print("\nHeld-out R^2 of Kaguya mineral maps (mean ± sd over folds)")
@@ -213,8 +226,16 @@ def main():
               f"ab-pca {diff.mean():+.3f} [{diff.mean() - half:+.3f}, {diff.mean() + half:+.3f}] "
               f"t p={p:.4f} W p={pw:.4f} ab wins {(diff > 0).sum()}/{n}")
         summary[m] = {f: v[f].tolist() for f in v}
+    print("\nHeld-out Pearson r across regions (mean ± sd over folds)")
+    for m in MINERALS + ["mean"]:
+        if m == "mean":
+            v = {f: np.mean([res_r[f][mm] for mm in MINERALS], axis=0) for f in res_r}
+        else:
+            v = {f: np.array(res_r[f][m]) for f in res_r}
+        print(f"  {m:22s} " + "  ".join(f"{f} {v[f].mean():.3f}±{v[f].std(ddof=1):.3f}" for f in v))
+        summary["r_" + m] = {f: v[f].tolist() for f in v}
     print(f"\nWithin-region R^2 on {args.coarse}x{args.coarse}-pixel cells of each held-out block "
-          "(5-fold CV inside the block; mean ± sd over folds)")
+          "(5 contiguous CV groups inside the block; mean ± sd over folds)")
     for m in MINERALS + ["mean"]:
         if m == "mean":
             v = {f: np.mean([win[f][mm] for mm in MINERALS], axis=0) for f in win}
