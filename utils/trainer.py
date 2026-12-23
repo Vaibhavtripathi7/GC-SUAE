@@ -205,6 +205,8 @@ class Trainer:
 
             if (i + 1) % self.accumulate_steps == 0 or (i + 1) == n_batches:
                 if self.scaler:
+                    # Clip the true gradients, not the loss-scaled ones.
+                    self.scaler.unscale_(self.optimizer)
                     nn.utils.clip_grad_norm_(
                         self.model.parameters(),
                         self.cfg.get("grad_clip_norm", 1.0)
