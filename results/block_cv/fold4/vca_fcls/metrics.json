@@ -1,10 +1,10 @@
 {
-  "mean_sam_rad": 0.04712,
-  "mean_mse": 0.000576,
-  "mean_sam_deg": 2.7,
-  "train_sam_deg": 3.156,
-  "screen_pct": 5.0,
-  "vca_snr_db": 30.64,
+  "mean_sam_rad": 0.010389671535105319,
+  "mean_mse": 1.1218837096601271e-05,
+  "mean_sam_deg": 0.5952843294887419,
+  "train_sam_deg": 0.65,
+  "screen_pct": 0.0,
+  "vca_snr_db": 40.78,
   "vca_runs_per_level": 20,
   "screen_levels": [
     0.0,
@@ -15,6 +15,6 @@
   "n_endmembers": 6,
   "sam_eval_split": "test",
   "fold": 4,
-  "n_train_patches": 354,
-  "n_test_patches": 44
+  "n_train_patches": 302,
+  "n_test_patches": 37
 }

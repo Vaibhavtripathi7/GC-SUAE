@@ -1,80 +1,88 @@
 folds with complete results: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] (n=10)
 recon SAM measured on: {'test'}
+[Dataset] Opening IIRS memory map...
+[Dataset] IIRS shape: 5622×250×256 bands
+[Dataset] DEM shape: (5622, 250) | valid: 75.0%
+[Dataset] FeO shape: (5622, 250) | valid: 100.0%
+[Dataset] FeO >= 21.9 masked: 12.8% of pixels
+[Dataset] Total patches: 385 (of 870 candidates; 51.1% of pixels valid in DEM∩FeO)
+[Dataset] Computing normalization statistics (this may take a moment)...
+[Dataset] IIRS: [0.0000, 0.5000] | DEM: [-277.44, 1942.62] | FeO: [5.2213, 10.4399]
+corrected resampled t-test, n_test/n_train = 0.1301
 
 Per-model mean ± sd over folds
-  Test recon SAM (deg)   PooledAttn 7.562±1.185 | NoTAGCL 6.698±1.245 | SpatialDec 4.281±0.718 | IIRSOnly 4.272±0.712 | IIRSOnlyAE 3.661±0.472 | EarlyFusion 4.337±0.730 | Shuffled 4.282±0.720
-  Spatial coherence      PooledAttn 0.504±0.057 | NoTAGCL 0.466±0.054 | SpatialDec 0.686±0.064 | IIRSOnly 0.617±0.080 | IIRSOnlyAE 0.650±0.076 | EarlyFusion 0.714±0.062 | Shuffled 0.128±0.035
-  Silhouette             PooledAttn 0.364±0.023 | NoTAGCL 0.189±0.057 | SpatialDec 0.394±0.040 | IIRSOnly 0.399±0.031 | IIRSOnlyAE 0.406±0.033 | EarlyFusion 0.431±0.032 | Shuffled 0.405±0.067
-  Davies-Bouldin         PooledAttn 0.847±0.048 | NoTAGCL 1.520±0.189 | SpatialDec 0.855±0.044 | IIRSOnly 0.776±0.066 | IIRSOnlyAE 0.817±0.055 | EarlyFusion 0.761±0.065 | Shuffled 0.860±0.073
+  Test recon SAM (deg)   PooledAttn 1.307±0.200 | NoTAGCL 0.971±0.230 | SpatialDec 0.795±0.175 | IIRSOnly 0.788±0.183 | IIRSOnlyAE 0.837±0.137 | EarlyFusion 0.893±0.189 | IIRSOnlyNoAux 0.734±0.155 | Shuffled 0.794±0.157
+  Test recon MSE         PooledAttn 5.715e-04±2.753e-04 | NoTAGCL 4.129e-04±1.663e-04 | SpatialDec 1.121e-04±7.371e-05 | IIRSOnly 9.436e-05±4.522e-05 | IIRSOnlyAE 1.673e-04±9.667e-05 | EarlyFusion 1.178e-04±5.406e-05 | IIRSOnlyNoAux 8.363e-05±3.769e-05 | Shuffled 1.592e-04±1.918e-04
+  Spatial coherence      PooledAttn 0.488±0.027 | NoTAGCL 0.757±0.033 | SpatialDec 0.700±0.028 | IIRSOnly 0.690±0.026 | IIRSOnlyAE 0.576±0.029 | EarlyFusion 0.740±0.022 | IIRSOnlyNoAux 0.632±0.025 | Shuffled 0.275±0.040
+  Silhouette             PooledAttn 0.411±0.034 | NoTAGCL 0.287±0.026 | SpatialDec 0.223±0.012 | IIRSOnly 0.244±0.015 | IIRSOnlyAE 0.270±0.017 | EarlyFusion 0.259±0.019 | IIRSOnlyNoAux 0.233±0.014 | Shuffled 0.184±0.017
+  Davies-Bouldin         PooledAttn 0.730±0.082 | NoTAGCL 1.133±0.094 | SpatialDec 1.359±0.057 | IIRSOnly 1.234±0.093 | IIRSOnlyAE 1.119±0.103 | EarlyFusion 1.148±0.064 | IIRSOnlyNoAux 1.201±0.053 | Shuffled 1.485±0.084
 
 Test recon SAM (deg)  (better = lower)
-  SpatialDec vs IIRSOnly     A-better by -0.009 [95% CI -0.113, +0.095]  t p=0.8445 Holm p=1.0000 Wilcoxon p=0.0801  A wins 9/10  -> no clear difference
+  SpatialDec vs IIRSOnly     A-better by -0.007 [95% CI -0.028, +0.013]  corr. t p=0.4415 Holm p=0.8829 Wilcoxon p=0.4316  A wins 4/10  -> no clear difference
                              (does DEM/FeO fusion help, all else equal?)
-  EarlyFusion vs IIRSOnly    A-better by -0.065 [95% CI -0.220, +0.090]  t p=0.3694 Holm p=1.0000 Wilcoxon p=0.6250  A wins 5/10  -> no clear difference
+  EarlyFusion vs IIRSOnly    A-better by -0.105 [95% CI -0.134, -0.076]  corr. t p=0.0000 Holm p=0.0001 Wilcoxon p=0.0020  A wins 0/10  -> B better
                              (does a second fusion design (input stacking) help?)
-  SpatialDec vs Shuffled     A-better by +0.000 [95% CI -0.028, +0.029]  t p=0.9817 Holm p=1.0000 Wilcoxon p=0.6074  A wins 3/10  -> no clear difference
+  SpatialDec vs Shuffled     A-better by -0.001 [95% CI -0.052, +0.050]  corr. t p=0.9763 Holm p=0.9763 Wilcoxon p=0.1309  A wins 2/10  -> no clear difference
                              (is the gain from aux information rather than extra layers?)
-  IIRSOnly vs PooledAttn     A-better by +3.290 [95% CI +2.862, +3.718]  t p=0.0000 Holm p=0.0000 Wilcoxon p=0.0020  A wins 10/10  -> A better
-                             (what does the spatial decoder alone buy over the best baseline?)
-  SpatialDec vs PooledAttn   A-better by +3.281 [95% CI +2.823, +3.738]  t p=0.0000 Holm p=0.0000 Wilcoxon p=0.0020  A wins 10/10  -> A better
-                             (full model against the best baseline)
-  SpatialDec vs NoTAGCL      A-better by +2.416 [95% CI +1.995, +2.837]  t p=0.0000 Holm p=0.0000 Wilcoxon p=0.0020  A wins 10/10  -> A better
-                             (the decoder fix itself)
-  IIRSOnly vs IIRSOnlyAE     A-better by -0.612 [95% CI -0.820, -0.403]  t p=0.0001 Holm p=0.0004 Wilcoxon p=0.0020  A wins 0/10  -> B better
+  SpatialDec vs NoTAGCL      A-better by +0.176 [95% CI +0.109, +0.244]  corr. t p=0.0002 Holm p=0.0011 Wilcoxon p=0.0020  A wins 10/10  -> A better
+                             (spatial decoder against the pooled decoder, same fusion)
+  IIRSOnly vs IIRSOnlyAE     A-better by +0.049 [95% CI -0.004, +0.103]  corr. t p=0.0648 Holm p=0.1943 Wilcoxon p=0.0488  A wins 9/10  -> no clear difference
                              (what does the LMM constraint cost against the same head unconstrained?)
-  IIRSOnlyAE vs PooledAttn   A-better by +3.901 [95% CI +3.349, +4.454]  t p=0.0000 Holm p=0.0000 Wilcoxon p=0.0020  A wins 10/10  -> A better
-                             (how much of the gain is removing the bottleneck alone?)
+  IIRSOnly vs IIRSOnlyNoAux  A-better by -0.054 [95% CI -0.088, -0.020]  corr. t p=0.0056 Holm p=0.0225 Wilcoxon p=0.0020  A wins 0/10  -> B better
+                             (do the FeO/elevation prediction heads change reconstruction?)
+
+Test recon MSE  (better = lower)
+  SpatialDec vs IIRSOnly     A-better by -1.770e-05 [95% CI -5.037e-05, +1.497e-05]  corr. t p=0.2515 Holm p=0.5030 Wilcoxon p=0.0645  A wins 3/10  -> no clear difference
+                             (does DEM/FeO fusion help, all else equal?)
+  EarlyFusion vs IIRSOnly    A-better by -2.347e-05 [95% CI -4.983e-05, +2.898e-06]  corr. t p=0.0749 Holm p=0.3147 Wilcoxon p=0.0039  A wins 1/10  -> no clear difference
+                             (does a second fusion design (input stacking) help?)
+  SpatialDec vs Shuffled     A-better by +4.711e-05 [95% CI -1.103e-04, +2.046e-04]  corr. t p=0.5155 Holm p=0.5155 Wilcoxon p=0.6953  A wins 4/10  -> no clear difference
+                             (is the gain from aux information rather than extra layers?)
+  SpatialDec vs NoTAGCL      A-better by +3.008e-04 [95% CI +1.814e-04, +4.202e-04]  corr. t p=0.0003 Holm p=0.0018 Wilcoxon p=0.0020  A wins 10/10  -> A better
+                             (spatial decoder against the pooled decoder, same fusion)
+  IIRSOnly vs IIRSOnlyAE     A-better by +7.295e-05 [95% CI -4.857e-06, +1.508e-04]  corr. t p=0.0629 Holm p=0.3147 Wilcoxon p=0.0020  A wins 10/10  -> no clear difference
+                             (what does the LMM constraint cost against the same head unconstrained?)
+  IIRSOnly vs IIRSOnlyNoAux  A-better by -1.073e-05 [95% CI -2.488e-05, +3.411e-06]  corr. t p=0.1202 Holm p=0.3605 Wilcoxon p=0.0273  A wins 3/10  -> no clear difference
+                             (do the FeO/elevation prediction heads change reconstruction?)
 
 Spatial coherence  (better = higher)
-  SpatialDec vs IIRSOnly     A-better by +0.069 [95% CI +0.015, +0.123]  t p=0.0181 Holm p=0.0363 Wilcoxon p=0.0117  A wins 8/10  -> A better
+  SpatialDec vs IIRSOnly     A-better by +0.010 [95% CI -0.037, +0.056]  corr. t p=0.6534 Holm p=0.6534 Wilcoxon p=0.2754  A wins 6/10  -> no clear difference
                              (does DEM/FeO fusion help, all else equal?)
-  EarlyFusion vs IIRSOnly    A-better by +0.097 [95% CI +0.031, +0.164]  t p=0.0089 Holm p=0.0267 Wilcoxon p=0.0098  A wins 8/10  -> A better
+  EarlyFusion vs IIRSOnly    A-better by +0.050 [95% CI +0.021, +0.078]  corr. t p=0.0034 Holm p=0.0116 Wilcoxon p=0.0020  A wins 10/10  -> A better
                              (does a second fusion design (input stacking) help?)
-  SpatialDec vs Shuffled     A-better by +0.558 [95% CI +0.513, +0.603]  t p=0.0000 Holm p=0.0000 Wilcoxon p=0.0020  A wins 10/10  -> A better
+  SpatialDec vs Shuffled     A-better by +0.424 [95% CI +0.370, +0.478]  corr. t p=0.0000 Holm p=0.0000 Wilcoxon p=0.0020  A wins 10/10  -> A better
                              (is the gain from aux information rather than extra layers?)
-  IIRSOnly vs PooledAttn     A-better by +0.113 [95% CI +0.041, +0.184]  t p=0.0063 Holm p=0.0250 Wilcoxon p=0.0059  A wins 9/10  -> A better
-                             (what does the spatial decoder alone buy over the best baseline?)
-  SpatialDec vs PooledAttn   A-better by +0.182 [95% CI +0.134, +0.229]  t p=0.0000 Holm p=0.0001 Wilcoxon p=0.0020  A wins 10/10  -> A better
-                             (full model against the best baseline)
-  SpatialDec vs NoTAGCL      A-better by +0.220 [95% CI +0.164, +0.275]  t p=0.0000 Holm p=0.0001 Wilcoxon p=0.0020  A wins 10/10  -> A better
-                             (the decoder fix itself)
-  IIRSOnly vs IIRSOnlyAE     A-better by -0.033 [95% CI -0.102, +0.035]  t p=0.2976 Holm p=0.2976 Wilcoxon p=0.6250  A wins 5/10  -> no clear difference
+  SpatialDec vs NoTAGCL      A-better by -0.057 [95% CI -0.089, -0.025]  corr. t p=0.0029 Holm p=0.0116 Wilcoxon p=0.0020  A wins 0/10  -> B better
+                             (spatial decoder against the pooled decoder, same fusion)
+  IIRSOnly vs IIRSOnlyAE     A-better by +0.114 [95% CI +0.066, +0.163]  corr. t p=0.0004 Holm p=0.0022 Wilcoxon p=0.0020  A wins 10/10  -> A better
                              (what does the LMM constraint cost against the same head unconstrained?)
-  IIRSOnlyAE vs PooledAttn   A-better by +0.146 [95% CI +0.085, +0.206]  t p=0.0004 Holm p=0.0020 Wilcoxon p=0.0020  A wins 10/10  -> A better
-                             (how much of the gain is removing the bottleneck alone?)
+  IIRSOnly vs IIRSOnlyNoAux  A-better by +0.058 [95% CI +0.012, +0.105]  corr. t p=0.0188 Holm p=0.0375 Wilcoxon p=0.0039  A wins 9/10  -> A better
+                             (do the FeO/elevation prediction heads change reconstruction?)
 
 Silhouette  (better = higher)
-  SpatialDec vs IIRSOnly     A-better by -0.005 [95% CI -0.041, +0.030]  t p=0.7344 Holm p=1.0000 Wilcoxon p=0.7695  A wins 4/10  -> no clear difference
+  SpatialDec vs IIRSOnly     A-better by -0.021 [95% CI -0.034, -0.008]  corr. t p=0.0060 Holm p=0.0300 Wilcoxon p=0.0020  A wins 0/10  -> B better
                              (does DEM/FeO fusion help, all else equal?)
-  EarlyFusion vs IIRSOnly    A-better by +0.032 [95% CI +0.008, +0.055]  t p=0.0135 Holm p=0.0946 Wilcoxon p=0.0137  A wins 9/10  -> no clear difference
+  EarlyFusion vs IIRSOnly    A-better by +0.016 [95% CI -0.006, +0.037]  corr. t p=0.1361 Holm p=0.2722 Wilcoxon p=0.0371  A wins 7/10  -> no clear difference
                              (does a second fusion design (input stacking) help?)
-  SpatialDec vs Shuffled     A-better by -0.011 [95% CI -0.074, +0.051]  t p=0.6945 Holm p=1.0000 Wilcoxon p=1.0000  A wins 5/10  -> no clear difference
+  SpatialDec vs Shuffled     A-better by +0.039 [95% CI +0.012, +0.065]  corr. t p=0.0088 Holm p=0.0353 Wilcoxon p=0.0059  A wins 9/10  -> A better
                              (is the gain from aux information rather than extra layers?)
-  IIRSOnly vs PooledAttn     A-better by +0.036 [95% CI +0.004, +0.067]  t p=0.0316 Holm p=0.1578 Wilcoxon p=0.0371  A wins 8/10  -> no clear difference
-                             (what does the spatial decoder alone buy over the best baseline?)
-  SpatialDec vs PooledAttn   A-better by +0.030 [95% CI -0.005, +0.065]  t p=0.0857 Holm p=0.3427 Wilcoxon p=0.1309  A wins 7/10  -> no clear difference
-                             (full model against the best baseline)
-  SpatialDec vs NoTAGCL      A-better by +0.205 [95% CI +0.147, +0.262]  t p=0.0000 Holm p=0.0002 Wilcoxon p=0.0020  A wins 10/10  -> A better
-                             (the decoder fix itself)
-  IIRSOnly vs IIRSOnlyAE     A-better by -0.006 [95% CI -0.038, +0.025]  t p=0.6521 Holm p=1.0000 Wilcoxon p=0.6953  A wins 5/10  -> no clear difference
+  SpatialDec vs NoTAGCL      A-better by -0.065 [95% CI -0.095, -0.035]  corr. t p=0.0009 Holm p=0.0053 Wilcoxon p=0.0020  A wins 0/10  -> B better
+                             (spatial decoder against the pooled decoder, same fusion)
+  IIRSOnly vs IIRSOnlyAE     A-better by -0.026 [95% CI -0.054, +0.001]  corr. t p=0.0599 Holm p=0.1797 Wilcoxon p=0.0137  A wins 2/10  -> no clear difference
                              (what does the LMM constraint cost against the same head unconstrained?)
-  IIRSOnlyAE vs PooledAttn   A-better by +0.042 [95% CI +0.007, +0.077]  t p=0.0229 Holm p=0.1374 Wilcoxon p=0.0371  A wins 8/10  -> no clear difference
-                             (how much of the gain is removing the bottleneck alone?)
+  IIRSOnly vs IIRSOnlyNoAux  A-better by +0.010 [95% CI -0.014, +0.034]  corr. t p=0.3564 Holm p=0.3564 Wilcoxon p=0.2754  A wins 6/10  -> no clear difference
+                             (do the FeO/elevation prediction heads change reconstruction?)
 
 Davies-Bouldin  (better = lower)
-  SpatialDec vs IIRSOnly     A-better by -0.079 [95% CI -0.118, -0.040]  t p=0.0013 Holm p=0.0089 Wilcoxon p=0.0020  A wins 0/10  -> B better
+  SpatialDec vs IIRSOnly     A-better by -0.125 [95% CI -0.249, -0.002]  corr. t p=0.0473 Holm p=0.2366 Wilcoxon p=0.0098  A wins 2/10  -> no clear difference
                              (does DEM/FeO fusion help, all else equal?)
-  EarlyFusion vs IIRSOnly    A-better by +0.014 [95% CI -0.053, +0.082]  t p=0.6383 Holm p=1.0000 Wilcoxon p=0.8457  A wins 4/10  -> no clear difference
+  EarlyFusion vs IIRSOnly    A-better by +0.086 [95% CI -0.017, +0.189]  corr. t p=0.0912 Holm p=0.2735 Wilcoxon p=0.0273  A wins 9/10  -> no clear difference
                              (does a second fusion design (input stacking) help?)
-  SpatialDec vs Shuffled     A-better by +0.005 [95% CI -0.056, +0.065]  t p=0.8662 Holm p=1.0000 Wilcoxon p=0.7695  A wins 5/10  -> no clear difference
+  SpatialDec vs Shuffled     A-better by +0.126 [95% CI +0.001, +0.251]  corr. t p=0.0492 Holm p=0.2366 Wilcoxon p=0.0273  A wins 9/10  -> no clear difference
                              (is the gain from aux information rather than extra layers?)
-  IIRSOnly vs PooledAttn     A-better by +0.071 [95% CI +0.010, +0.132]  t p=0.0267 Holm p=0.1603 Wilcoxon p=0.0371  A wins 8/10  -> no clear difference
-                             (what does the spatial decoder alone buy over the best baseline?)
-  SpatialDec vs PooledAttn   A-better by -0.008 [95% CI -0.052, +0.035]  t p=0.6729 Holm p=1.0000 Wilcoxon p=0.6250  A wins 4/10  -> no clear difference
-                             (full model against the best baseline)
-  SpatialDec vs NoTAGCL      A-better by +0.665 [95% CI +0.510, +0.820]  t p=0.0000 Holm p=0.0000 Wilcoxon p=0.0020  A wins 10/10  -> A better
-                             (the decoder fix itself)
-  IIRSOnly vs IIRSOnlyAE     A-better by +0.041 [95% CI -0.002, +0.084]  t p=0.0573 Holm p=0.2865 Wilcoxon p=0.0840  A wins 8/10  -> no clear difference
+  SpatialDec vs NoTAGCL      A-better by -0.227 [95% CI -0.327, -0.127]  corr. t p=0.0006 Holm p=0.0038 Wilcoxon p=0.0020  A wins 0/10  -> B better
+                             (spatial decoder against the pooled decoder, same fusion)
+  IIRSOnly vs IIRSOnlyAE     A-better by -0.116 [95% CI -0.262, +0.031]  corr. t p=0.1074 Holm p=0.2735 Wilcoxon p=0.0195  A wins 2/10  -> no clear difference
                              (what does the LMM constraint cost against the same head unconstrained?)
-  IIRSOnlyAE vs PooledAttn   A-better by +0.030 [95% CI -0.023, +0.082]  t p=0.2309 Holm p=0.9236 Wilcoxon p=0.3223  A wins 6/10  -> no clear difference
-                             (how much of the gain is removing the bottleneck alone?)
+  IIRSOnly vs IIRSOnlyNoAux  A-better by -0.033 [95% CI -0.154, +0.088]  corr. t p=0.5500 Holm p=0.5500 Wilcoxon p=0.4316  A wins 2/10  -> no clear difference
+                             (do the FeO/elevation prediction heads change reconstruction?)

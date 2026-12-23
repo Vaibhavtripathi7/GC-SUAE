@@ -1,10 +1,11 @@
 {
-  "mean_sam_rad": 0.02766,
-  "mean_mse": 0.000286,
-  "mean_sam_deg": 1.585,
+  "mean_sam_rad": 0.008956736541892352,
+  "mean_mse": 9.799699412389218e-06,
+  "mean_sam_deg": 0.5131832020610316,
+  "n_components": 5,
   "n_endmembers": 6,
   "sam_eval_split": "test",
   "fold": 6,
-  "n_train_patches": 350,
-  "n_test_patches": 44
+  "n_train_patches": 298,
+  "n_test_patches": 38
 }

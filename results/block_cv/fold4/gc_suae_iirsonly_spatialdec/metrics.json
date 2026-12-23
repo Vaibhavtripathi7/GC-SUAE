@@ -1,15 +1,16 @@
 {
-  "silhouette_score": 0.4225,
-  "davies_bouldin_index": 0.7909,
+  "silhouette_score": 0.2321,
+  "davies_bouldin_index": 1.2983,
   "n_clusters": 10,
-  "mean_sam_rad": 0.07492,
-  "mean_mse": 0.001839,
-  "mean_sam_deg": 4.293,
+  "mean_sam_rad": 0.01212465632203463,
+  "mean_mse": 6.613358225975488e-05,
+  "mean_sam_deg": 0.6946916352991958,
   "mineral_id_accuracy": 1.0,
   "n_identified_clusters": 10,
-  "nearest_endmember_sam_deg_mean": 6.549,
-  "nearest_endmember_sam_deg_min": 5.317,
-  "spatial_coherence": 0.6929,
+  "nearest_endmember_sam_deg_mean": 6.213,
+  "nearest_endmember_sam_deg_min": 5.275,
+  "spatial_coherence": 0.6862,
   "sam_eval_split": "test",
-  "seed": 4
+  "seed": 4,
+  "sam_mse_rescored": true
 }

@@ -1,15 +1,22 @@
-[Kaguya] sampled at 610304 covered IIRS pixels
+n_test/n_train = 0.1301 (corrected resampled t-test)
 
 Held-out R^2 of Kaguya mineral maps (mean ± sd over folds)
-  PlagioclasePercent     abundances -1.362±1.022  pca -1.065±1.038  spectrum -0.376±0.396  ab-pca -0.297 [-0.454, -0.141] t p=0.0020 W p=0.0020 ab wins 0/10
-  OlivinePercent         abundances -0.055±0.109  pca -0.059±0.112  spectrum -0.048±0.102  ab-pca +0.003 [-0.021, +0.027] t p=0.7544 W p=0.5566 ab wins 6/10
-  OrthopyroxenePercent   abundances -0.252±0.446  pca -0.199±0.454  spectrum -0.048±0.150  ab-pca -0.053 [-0.098, -0.008] t p=0.0266 W p=0.0137 ab wins 1/10
-  ClinopyroxenePercent   abundances -0.658±0.612  pca -0.584±0.576  spectrum -0.226±0.182  ab-pca -0.074 [-0.147, -0.001] t p=0.0476 W p=0.1055 ab wins 4/10
-  mean                   abundances -0.582±0.495  pca -0.477±0.500  spectrum -0.174±0.170  ab-pca -0.105 [-0.163, -0.047] t p=0.0026 W p=0.0039 ab wins 1/10
+  PlagioclasePercent     abundances -1.094±1.412  pca -0.987±1.413  spectrum -0.253±0.317  ab-pca -0.107 [-0.544, +0.330] corr. t p=0.5945 W p=0.7695 ab wins 6/10
+  OlivinePercent         abundances -0.046±0.104  pca -0.076±0.108  spectrum -0.049±0.103  ab-pca +0.030 [-0.001, +0.062] corr. t p=0.0555 W p=0.0137 ab wins 8/10
+  OrthopyroxenePercent   abundances -0.276±0.586  pca -0.259±0.585  spectrum -0.050±0.122  ab-pca -0.017 [-0.109, +0.074] corr. t p=0.6772 W p=0.4316 ab wins 8/10
+  ClinopyroxenePercent   abundances -0.566±0.854  pca -0.509±0.861  spectrum -0.174±0.185  ab-pca -0.057 [-0.221, +0.106] corr. t p=0.4494 W p=0.7695 ab wins 5/10
+  mean                   abundances -0.496±0.696  pca -0.458±0.699  spectrum -0.131±0.143  ab-pca -0.038 [-0.203, +0.128] corr. t p=0.6193 W p=0.8457 ab wins 6/10
 
-Within-region R^2 on 16x16-pixel cells of each held-out block (5-fold CV inside the block; mean ± sd over folds)
-  PlagioclasePercent     abundances 0.309±0.195  pca 0.414±0.227  spectrum 0.489±0.299  ab-pca -0.105 [-0.182, -0.028] t p=0.0127 W p=0.0195 ab wins 1/10
-  OlivinePercent         abundances 0.139±0.173  pca 0.238±0.179  spectrum -0.009±0.351  ab-pca -0.100 [-0.174, -0.025] t p=0.0144 W p=0.0039 ab wins 1/10
-  OrthopyroxenePercent   abundances 0.201±0.168  pca 0.322±0.174  spectrum 0.265±0.280  ab-pca -0.121 [-0.205, -0.037] t p=0.0099 W p=0.0098 ab wins 2/10
-  ClinopyroxenePercent   abundances 0.082±0.145  pca 0.167±0.195  spectrum -0.083±0.462  ab-pca -0.085 [-0.155, -0.015] t p=0.0226 W p=0.0039 ab wins 1/10
-  mean                   abundances 0.183±0.102  pca 0.285±0.134  spectrum 0.165±0.265  ab-pca -0.103 [-0.160, -0.045] t p=0.0030 W p=0.0039 ab wins 1/10
+Held-out Pearson r across regions (mean ± sd over folds)
+  PlagioclasePercent     abundances 0.166±0.167  pca 0.226±0.177  spectrum 0.339±0.180
+  OlivinePercent         abundances 0.174±0.091  pca 0.117±0.126  spectrum 0.179±0.079
+  OrthopyroxenePercent   abundances 0.164±0.112  pca 0.151±0.127  spectrum 0.213±0.101
+  ClinopyroxenePercent   abundances 0.076±0.160  pca 0.081±0.102  spectrum 0.145±0.190
+  mean                   abundances 0.145±0.102  pca 0.144±0.109  spectrum 0.219±0.110
+
+Within-region R^2 on 16x16-pixel cells of each held-out block (5 contiguous CV groups inside the block; mean ± sd over folds)
+  PlagioclasePercent     abundances -1.127±1.371  pca -0.672±0.801  spectrum -0.032±0.580  ab-pca -0.455 [-1.240, +0.330] corr. t p=0.2225 W p=0.1055 ab wins 3/10
+  OlivinePercent         abundances -0.402±0.679  pca -0.373±0.545  spectrum -0.298±0.444  ab-pca -0.029 [-0.515, +0.457] corr. t p=0.8962 W p=0.9219 ab wins 5/10
+  OrthopyroxenePercent   abundances -0.700±1.146  pca -0.501±0.799  spectrum -0.039±0.554  ab-pca -0.199 [-0.616, +0.218] corr. t p=0.3090 W p=0.3223 ab wins 4/10
+  ClinopyroxenePercent   abundances -0.378±0.500  pca -0.461±0.797  spectrum -0.245±0.328  ab-pca +0.083 [-0.504, +0.671] corr. t p=0.7563 W p=0.8457 ab wins 5/10
+  mean                   abundances -0.652±0.818  pca -0.502±0.558  spectrum -0.154±0.371  ab-pca -0.150 [-0.613, +0.314] corr. t p=0.4835 W p=0.2324 ab wins 3/10

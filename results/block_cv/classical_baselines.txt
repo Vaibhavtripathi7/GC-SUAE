@@ -1,14 +1,27 @@
 Held-out test SAM (deg), 10 block-CV folds, mean ± sd
-  VCA+FCLS               3.484 ± 0.686
-  PCA                    1.967 ± 0.394
-  IIRSOnly               4.272 ± 0.712
-  SpatialDec             4.281 ± 0.718
-  IIRSOnlyAE             3.661 ± 0.472
-  PooledAttn             7.562 ± 1.185
+  VCA+FCLS               0.828 ± 0.220
+  PCA                    0.596 ± 0.145
+  IIRSOnly               0.788 ± 0.183
+  SpatialDec             0.795 ± 0.175
+  IIRSOnlyAE             0.837 ± 0.137
+  PooledAttn             1.307 ± 0.200
+Paired differences in SAM (deg) (positive = A lower), corrected resampled t-test (n_test/n_train = 0.1301), Holm over these comparisons
+  IIRSOnly   vs VCA+FCLS  +0.041 [-0.055, +0.137]  corr. t p=0.3645 Holm p=1.0000 Wilcoxon p=0.2754  A wins 6/10
+  SpatialDec vs VCA+FCLS  +0.033 [-0.064, +0.131]  corr. t p=0.4609 Holm p=1.0000 Wilcoxon p=0.2754  A wins 6/10
+  IIRSOnlyAE vs VCA+FCLS  -0.009 [-0.131, +0.113]  corr. t p=0.8715 Holm p=1.0000 Wilcoxon p=0.5566  A wins 3/10
+  IIRSOnlyAE vs PCA       -0.241 [-0.273, -0.209]  corr. t p=0.0000 Holm p=0.0000 Wilcoxon p=0.0020  A wins 0/10
+  VCA+FCLS   vs PCA       -0.232 [-0.363, -0.101]  corr. t p=0.0030 Holm p=0.0121 Wilcoxon p=0.0020  A wins 0/10
 
-Paired differences (positive = A has lower SAM), Holm over these comparisons
-  IIRSOnly   vs VCA+FCLS  -0.788 [-1.362, -0.213]  t p=0.0127 Holm p=0.0357 Wilcoxon p=0.0371  A wins 1/10
-  SpatialDec vs VCA+FCLS  -0.797 [-1.371, -0.223]  t p=0.0119 Holm p=0.0357 Wilcoxon p=0.0371  A wins 1/10
-  IIRSOnlyAE vs VCA+FCLS  -0.176 [-0.739, +0.387]  t p=0.4969 Holm p=0.4969 Wilcoxon p=0.1602  A wins 2/10
-  IIRSOnlyAE vs PCA       -1.693 [-1.831, -1.555]  t p=0.0000 Holm p=0.0000 Wilcoxon p=0.0020  A wins 0/10
-  VCA+FCLS   vs PCA       -1.517 [-1.970, -1.064]  t p=0.0000 Holm p=0.0001 Wilcoxon p=0.0020  A wins 0/10
+Held-out test MSE, 10 block-CV folds, mean ± sd
+  VCA+FCLS               4.377e-05 ± 3.462e-05
+  PCA                    1.190e-05 ± 6.593e-06
+  IIRSOnly               9.436e-05 ± 4.522e-05
+  SpatialDec             1.121e-04 ± 7.371e-05
+  IIRSOnlyAE             1.673e-04 ± 9.667e-05
+  PooledAttn             5.715e-04 ± 2.753e-04
+Paired differences in MSE (positive = A lower), corrected resampled t-test (n_test/n_train = 0.1301), Holm over these comparisons
+  IIRSOnly   vs VCA+FCLS  -5.059e-05 [-8.903e-05, -1.215e-05]  corr. t p=0.0155 Holm p=0.0564 Wilcoxon p=0.0039  A wins 1/10
+  SpatialDec vs VCA+FCLS  -6.829e-05 [-1.323e-04, -4.297e-06]  corr. t p=0.0390 Holm p=0.0780 Wilcoxon p=0.0039  A wins 1/10
+  IIRSOnlyAE vs VCA+FCLS  -1.235e-04 [-2.156e-04, -3.150e-05]  corr. t p=0.0141 Holm p=0.0564 Wilcoxon p=0.0020  A wins 0/10
+  IIRSOnlyAE vs PCA       -1.554e-04 [-2.534e-04, -5.743e-05]  corr. t p=0.0059 Holm p=0.0293 Wilcoxon p=0.0020  A wins 0/10
+  VCA+FCLS   vs PCA       -3.187e-05 [-6.659e-05, +2.843e-06]  corr. t p=0.0676 Holm p=0.0780 Wilcoxon p=0.0020  A wins 0/10
