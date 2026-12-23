@@ -8,7 +8,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import numpy as np
 import pytest
 
-from data.dataset import block_split_indices
+from data.dataset import block_split_indices, nonoverlapping_permutation
 
 PS, STRIDE = 64, 32
 
@@ -74,3 +74,13 @@ def test_folds_test_every_patch_exactly_once():
                 assert not overlaps(coords[i], coords[j])
         seen += te
     assert sorted(seen) == list(range(len(coords)))
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2, 3])
+def test_shuffle_partner_never_shares_a_pixel(seed):
+    coords = grid()
+    p = nonoverlapping_permutation(coords, PS, np.random.default_rng(seed))
+    assert sorted(p.tolist()) == list(range(len(coords)))
+    assert not any(overlaps(coords[i], coords[j]) for i, j in enumerate(p))
+    again = nonoverlapping_permutation(coords, PS, np.random.default_rng(seed))
+    assert (p == again).all()

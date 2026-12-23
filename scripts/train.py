@@ -16,7 +16,7 @@ import torch
 import yaml
 from torch.utils.data import DataLoader, random_split
 
-from data.dataset import LunarMultimodalDataset
+from data.dataset import dataset_from_config
 from losses.tagcl import CombinedLoss
 from models.architectures import build_model
 from utils.trainer import Trainer, set_seed
@@ -30,19 +30,7 @@ def load_config(path: str) -> dict:
 def build_dataloaders(cfg: dict):
     data_cfg = cfg["data"]
 
-    dataset = LunarMultimodalDataset(
-        iirs_hdr    = data_cfg["iirs_hdr"],
-        iirs_qub    = data_cfg["iirs_qub"],
-        dem_path    = data_cfg["dem_path"],
-        feo_path    = data_cfg["feo_path"],
-        band_start  = data_cfg.get("band_start", 0),
-        band_end    = data_cfg.get("band_end", 86),
-        patch_size  = data_cfg.get("patch_size", 64),
-        stride      = data_cfg.get("stride", 32),
-        min_valid_fraction = data_cfg.get("min_valid_fraction", 1.0),
-        pixel_size_m = tuple(data_cfg.get("pixel_size_m", (79.8, 94.0))),
-        feo_max_valid = data_cfg.get("feo_max_valid", None),
-    )
+    dataset = dataset_from_config(data_cfg)
 
     n = len(dataset)
     n_train = int(data_cfg.get("train_split", 0.8) * n)

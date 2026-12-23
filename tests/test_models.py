@@ -40,7 +40,7 @@ def make_batch(B=BATCH_SIZE, n_bands=N_BANDS, ps=PATCH_SIZE) -> dict:
         "dem":        torch.rand(B, 1, ps, ps),
         "feo":        torch.rand(B, 1, ps, ps),
         "slope":      torch.rand(B, 1, ps, ps),
-        "aspect":     torch.rand(B, 1, ps, ps),
+        "aspect":     torch.rand(B, 2, ps, ps),
         "feo_mean":   torch.rand(B),
         "slope_mean": torch.rand(B),
         "patch_idx":  torch.arange(B),

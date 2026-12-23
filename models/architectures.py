@@ -291,15 +291,15 @@ class TerrainEncoder(nn.Module):
     """
     Encodes terrain modality into a spatial feature map (H/4 × W/4 × C).
 
-    Input: 3 channels - [normalized DEM elevation, Sobel slope magnitude,
-           Sobel aspect angle] - precomputed in dataset.py as physics-derived
+    Input: 4 channels - [normalized DEM elevation, Sobel slope magnitude,
+           sin and cos of the Sobel aspect angle] - precomputed in dataset.py as physics-derived
            features. The encoder learns to extract mineralogically-relevant
            terrain patterns from these gradient-based inputs.
     """
     def __init__(self, out_channels: int = 128):
         super().__init__()
         self.encoder = nn.Sequential(
-            ConvBnRelu(3, 32),
+            ConvBnRelu(4, 32),
             ResidualBlock(32),
             nn.MaxPool2d(2),
             ConvBnRelu(32, 64),
@@ -590,7 +590,7 @@ class GC_SUAE(nn.Module):
         self.lmm = lmm
 
         # Encoders
-        n_in = n_bands + 4 if self.fusion == "early" else n_bands
+        n_in = n_bands + 5 if self.fusion == "early" else n_bands
         self.iirs_encoder   = SpatialSpectralEncoder(n_in, out_channels=d_model)
         if self.fusion == "attention":
             self.terrain_encoder = TerrainEncoder(out_channels=d_model // 2)

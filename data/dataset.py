@@ -1,6 +1,6 @@
 """
 Multimodal lunar patch dataset: Chandrayaan-2 IIRS reflectance with TMC-2 DEM
-(plus Sobel slope/aspect) and Clementine FeO, using per-modality percentile
+(plus Sobel slope/aspect) and Kaguya MI FeO, using per-modality percentile
 normalization and strided patch extraction.
 """
 
@@ -20,7 +20,7 @@ warnings.filterwarnings("ignore", category=rasterio.errors.NotGeoreferencedWarni
 
 class LunarMultimodalDataset(Dataset):
     """
-    Multimodal patch dataset for Chandrayaan-2 IIRS + TMC-2 DEM + Clementine FeO.
+    Multimodal patch dataset for Chandrayaan-2 IIRS + TMC-2 DEM + Kaguya MI FeO.
 
     Each sample is a dict:
         {
@@ -28,7 +28,7 @@ class LunarMultimodalDataset(Dataset):
             'dem':    (1, patch_size, patch_size)         float32 normalized elevation
             'feo':    (1, patch_size, patch_size)         float32 normalized FeO wt%
             'slope':  (1, patch_size, patch_size)         float32 terrain slope (deg, normalized)
-            'aspect': (1, patch_size, patch_size)         float32 terrain aspect
+            'aspect': (2, patch_size, patch_size)         float32 sin/cos of terrain aspect
             'feo_mean':  scalar float  - patch-mean FeO in wt% for TAGCL pair construction
             'slope_mean': scalar float - patch-mean slope in degrees for TAGCL
             'patch_idx': int           - unique patch index for pairing
@@ -51,6 +51,8 @@ class LunarMultimodalDataset(Dataset):
         pixel_size_m: Tuple[float, float] = (79.8, 94.0),  # (along-track, cross-track)
         feo_max_valid: Optional[float] = None,  # FeO values >= this are treated as nodata
         shuffle_aux_seed: Optional[int] = None,  # control: permute DEM/FeO patches across the set
+        iirs_scale: Optional[float] = None,  # divide reflectance by this; None = percentile min-max
+        valid_cols: Optional[Tuple[int, int]] = None,  # [first, last+1) columns with real geometry
     ):
         super().__init__()
         self.patch_size = patch_size
@@ -58,6 +60,7 @@ class LunarMultimodalDataset(Dataset):
         self.band_start = band_start
         self.band_end = band_end
         self.n_bands = band_end - band_start
+        self.iirs_scale = iirs_scale
         self.min_valid_fraction = min_valid_fraction
         self.pixel_size_m = tuple(pixel_size_m)
 
@@ -84,8 +87,15 @@ class LunarMultimodalDataset(Dataset):
         for name, arr in (("DEM", self.dem_data), ("FeO", self.feo_data)):
             if arr.shape != (self.H, self.W):
                 raise ValueError(f"{name} shape {arr.shape} does not match IIRS grid "
-                                 f"{(self.H, self.W)}; run scripts/preprocess_data.py")
+                                 f"{(self.H, self.W)}; run scripts/register_aux.py")
         self.valid_mask = dem_valid & feo_valid
+        # The IIRS location cube repeats one pixel position across the first
+        # and last ~20 columns of every row, so DEM and FeO registered with it
+        # are constant there and do not match the spectra. Exclude them.
+        if valid_cols is not None:
+            col_ok = np.zeros(self.W, dtype=bool)
+            col_ok[valid_cols[0]:valid_cols[1]] = True
+            self.valid_mask &= col_ok[None, :]
 
         # Compute terrain slope (degrees) and aspect from DEM
         # Sobel gradient as fixed physics-based feature (not learned). The
@@ -97,6 +107,8 @@ class LunarMultimodalDataset(Dataset):
         dzdx = sobel(dem_filled, axis=1) / (8.0 * dx_m)
         dzdy = sobel(dem_filled, axis=0) / (8.0 * dy_m)
         self.slope_data = np.degrees(np.arctan(np.hypot(dzdx, dzdy))).astype(np.float32)
+        # Aspect as the gradient direction in the image frame (not a compass
+        # azimuth); fed to the model as sin and cos so it has no wrap-around.
         self.aspect_data = np.arctan2(dzdy, dzdx).astype(np.float32)
         self.dem_data = dem_filled
         self.feo_data = self._fill_nearest(self.feo_data, feo_valid)
@@ -105,8 +117,10 @@ class LunarMultimodalDataset(Dataset):
         # coverage meets min_valid_fraction.
         self.indices: List[Tuple[int, int]] = []
         n_candidates = 0
+        c_lo = valid_cols[0] if valid_cols is not None else 0
+        c_hi = valid_cols[1] - patch_size + 1 if valid_cols is not None else self.W - patch_size
         for r in range(0, self.H - patch_size, stride):
-            for c in range(0, self.W - patch_size, stride):
+            for c in range(c_lo, c_hi, stride):
                 n_candidates += 1
                 frac = self.valid_mask[r:r+patch_size, c:c+patch_size].mean()
                 if frac >= self.min_valid_fraction:
@@ -116,13 +130,13 @@ class LunarMultimodalDataset(Dataset):
               f"pixels valid in DEM∩FeO)")
 
         # Modality-shuffle control: each IIRS patch is paired with the DEM/FeO
-        # of a different, randomly chosen patch. The auxiliary inputs keep their
-        # marginal distribution but carry no information about the spectra, so
-        # any fusion gain that survives this is architectural, not informational.
+        # of another, randomly chosen patch that shares no pixel with it. The
+        # auxiliary inputs keep their marginal distribution but carry no
+        # information about the spectra they are paired with.
         self.aux_perm = None
         if shuffle_aux_seed is not None:
             rng = np.random.default_rng(shuffle_aux_seed)
-            self.aux_perm = rng.permutation(len(self.indices))
+            self.aux_perm = nonoverlapping_permutation(self.indices, patch_size, rng)
             print(f"[Dataset] CONTROL: auxiliary patches permuted (seed {shuffle_aux_seed})")
 
         # Global normalization stats (computed on subsample)
@@ -165,12 +179,16 @@ class LunarMultimodalDataset(Dataset):
         """
         print("[Dataset] Computing normalization statistics (this may take a moment)...")
 
-        step = max(1, int(1.0 / frac))
-        iirs_sub = np.nan_to_num(
-            self._iirs_mmap[::step, ::step, self.band_start:self.band_end]
-        ).astype(np.float32)
-        self.iirs_min = float(np.percentile(iirs_sub, 2))
-        self.iirs_max = float(np.percentile(iirs_sub, 98))
+        if self.iirs_scale is not None:
+            # A fixed scale keeps spectral shape and spectral angles unchanged.
+            self.iirs_min, self.iirs_max = 0.0, float(self.iirs_scale)
+        else:
+            step = max(1, int(1.0 / frac))
+            iirs_sub = np.nan_to_num(
+                self._iirs_mmap[::step, ::step, self.band_start:self.band_end]
+            ).astype(np.float32)
+            self.iirs_min = float(np.percentile(iirs_sub, 2))
+            self.iirs_max = float(np.percentile(iirs_sub, 98))
 
         m = self.valid_mask
         self.dem_min = float(np.percentile(self.dem_data[m], 2))
@@ -226,8 +244,8 @@ class LunarMultimodalDataset(Dataset):
         slope = self._normalize(slope_raw, self.slope_min, self.slope_max)[None]
 
         aspect_raw = np.nan_to_num(self.aspect_data[r:r+ps, c:c+ps])
-        # aspect is in [-pi, pi]; normalize to [0, 1]
-        aspect = ((aspect_raw + np.pi) / (2 * np.pi)).astype(np.float32)[None]
+        # sin and cos of the angle, each mapped from [-1, 1] to [0, 1]
+        aspect = ((np.stack([np.sin(aspect_raw), np.cos(aspect_raw)]) + 1.0) / 2.0).astype(np.float32)
 
         # Scalar stats for TAGCL pair construction
         # Use raw (physical) units for proximity thresholds
@@ -247,11 +265,10 @@ class LunarMultimodalDataset(Dataset):
 
     @property
     def spatial_grid(self) -> Tuple[int, int]:
-        """Returns (n_rows, n_cols) of the patch grid for spatial map assembly."""
-        n_rows = (self.H - self.patch_size) // self.stride + 1
-        n_cols = (self.W - self.patch_size) // self.stride + 1
-        return n_rows, n_cols
-
+        """(n_rows, n_cols) of the candidate patch grid."""
+        rows = sorted({r for r, _ in self.indices})
+        cols = sorted({c for _, c in self.indices})
+        return len(rows), len(cols)
 
 class EndmemberLibrary:
     """
@@ -276,7 +293,7 @@ class EndmemberLibrary:
         "Mg-Spinel",
     ]
 
-    def __init__(self, endmember_path: str, n_bands: int = 86):
+    def __init__(self, endmember_path: str, band_start: int = 0, band_end: int = 86):
         """
         Args:
             endmember_path: Path to .npy file of shape (6, n_bands_original)
@@ -288,7 +305,7 @@ class EndmemberLibrary:
                 f"Endmember library not found at {endmember_path}. "
                 "See scripts/prepare_endmembers.py to generate from RELAB data."
             )
-        data = np.load(endmember_path)  # (6, n_bands)
+        data = np.load(endmember_path)[:, band_start:band_end]  # (6, n_bands)
         assert data.shape[0] == 6, f"Expected 6 endmembers, got {data.shape[0]}"
 
         # L2-normalize each endmember spectrum
@@ -325,6 +342,33 @@ class EndmemberLibrary:
             best_idx = int(np.argmin(sams))
             assignments.append(best_idx if sams[best_idx] < sam_threshold else None)
         return assignments
+
+
+def nonoverlapping_permutation(indices, patch_size: int, rng: np.random.Generator) -> np.ndarray:
+    """
+    Random permutation p of the patches such that patch p[i] shares no pixel
+    with patch i (and so p has no fixed points). Starts from a random
+    permutation and repairs each violating position by swapping with a random
+    position until both swapped entries are valid.
+    """
+    coords = np.asarray(indices)
+    n = len(coords)
+
+    def ok(i, j):
+        dr, dc = np.abs(coords[i] - coords[j])
+        return dr >= patch_size or dc >= patch_size
+
+    p = rng.permutation(n)
+    for _ in range(100):
+        bad = [i for i in range(n) if not ok(i, p[i])]
+        if not bad:
+            return p
+        for i in bad:
+            for j in rng.permutation(n):
+                if ok(i, p[j]) and ok(j, p[i]):
+                    p[i], p[j] = p[j], p[i]
+                    break
+    raise RuntimeError("could not build a non-overlapping permutation")
 
 
 def block_split_indices(
@@ -385,3 +429,22 @@ def block_split_indices(
     val   = val[~near(val, test)]
     train = train[~near(train, np.concatenate([val, test]))]
     return train.tolist(), val.tolist(), test.tolist(), n0 - len(train) - len(val)
+
+
+def dataset_from_config(d: dict, **overrides) -> "LunarMultimodalDataset":
+    """Build the dataset from the 'data' section of a config, so every script
+    uses the same band window, scaling, masks and pixel size."""
+    band_start = d.get("band_start", 0)
+    kw = dict(
+        iirs_hdr=d["iirs_hdr"], iirs_qub=d["iirs_qub"],
+        dem_path=d["dem_path"], feo_path=d["feo_path"],
+        band_start=band_start, band_end=band_start + d.get("n_bands", 86),
+        patch_size=d.get("patch_size", 64), stride=d.get("stride", 32),
+        min_valid_fraction=d.get("min_valid_fraction", 1.0),
+        pixel_size_m=tuple(d.get("pixel_size_m", (79.8, 94.0))),
+        feo_max_valid=d.get("feo_max_valid"),
+        iirs_scale=d.get("iirs_scale"),
+        valid_cols=tuple(d["valid_cols"]) if d.get("valid_cols") else None,
+    )
+    kw.update(overrides)
+    return LunarMultimodalDataset(**kw)
