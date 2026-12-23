@@ -35,10 +35,16 @@ def extract_latents(
     device: torch.device,
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
-    Extract latent vectors, FeO means, and patch indices from a dataloader.
+    Extract, per patch, the representation the reconstruction is decoded
+    from, plus patch FeO and slope means.
+
+    For GC-SUAE variants with a spatial decoder the decoder reads the fused
+    feature map, and the pooled latent z feeds only the auxiliary heads; for
+    those models the representation is the fused map averaged over the patch.
+    For every other model it is z, which the decoder reads.
 
     Returns:
-        latents:     (N, latent_dim) numpy array
+        latents:     (N, dim) numpy array
         feo_means:   (N,) numpy array
         slope_means: (N,) numpy array
     """
@@ -50,11 +56,13 @@ def extract_latents(
                  for k, v in batch.items()}
 
         if hasattr(model, "encode"):
-            z, _ = model.encode(batch)
+            z, f_fused = model.encode(batch)
+            if getattr(model, "spatial_decoder", False):
+                z = f_fused.mean(dim=(2, 3))
         else:
             _, z = model(batch)
 
-        latents.append(z.cpu().numpy())
+        latents.append(z.float().cpu().numpy())
         feo_means.append(batch["feo_mean"].cpu().numpy())
         slope_means.append(batch["slope_mean"].cpu().numpy())
 
@@ -172,12 +180,12 @@ def compute_sam_reconstruction(
     loader: DataLoader,
     device: torch.device,
 ) -> dict:
-    """Compute pixel-wise SAM error on the validation set."""
+    """Mean spectral angle and MSE over every pixel of every patch in loader."""
     from models.architectures import SpectralAngleMapperLoss
     model.eval()
     sam_fn = SpectralAngleMapperLoss().to(device)
 
-    all_sams, all_mses = [], []
+    sam_sum, se_sum, n_px, n_val = 0.0, 0.0, 0, 0
     with torch.no_grad():
         for batch in loader:
             batch = {k: v.to(device) if isinstance(v, torch.Tensor) else v
@@ -190,13 +198,17 @@ def compute_sam_reconstruction(
                 recon, _ = model(batch)
 
             iirs = batch["iirs"]
-            all_sams.append(sam_fn(recon, iirs).item())
-            all_mses.append(torch.nn.functional.mse_loss(recon, iirs).item())
+            px = iirs.shape[0] * iirs.shape[2] * iirs.shape[3]
+            sam_sum += sam_fn(recon, iirs).item() * px
+            se_sum += torch.nn.functional.mse_loss(recon, iirs, reduction="sum").item()
+            n_px += px
+            n_val += iirs.numel()
 
+    mean_sam = sam_sum / n_px
     return {
-        "mean_sam_rad": round(float(np.mean(all_sams)), 5),
-        "mean_mse":     round(float(np.mean(all_mses)), 6),
-        "mean_sam_deg": round(float(np.degrees(np.mean(all_sams))), 3),
+        "mean_sam_rad": round(mean_sam, 5),
+        "mean_mse":     round(se_sum / n_val, 6),
+        "mean_sam_deg": round(float(np.degrees(mean_sam)), 3),
     }
 
 

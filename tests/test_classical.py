@@ -88,7 +88,8 @@ def test_wrapper_scores_like_the_neural_models():
     # against a flat spectrum the angle is the spectrum's angle to the ones vector
     Y = X.transpose(1, 0, 2, 3).reshape(86, -1)
     expected = angles_deg(Y, np.ones_like(Y)).mean()
-    assert abs(flat["mean_sam_deg"] - expected) < 0.2
+    # six patches in batches of four: a plain per-pixel mean, whatever the batching
+    assert abs(flat["mean_sam_deg"] - expected) < 1e-3
 
 
 def test_screened_selection_ignores_outlier_pixels():

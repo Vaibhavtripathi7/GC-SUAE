@@ -18,7 +18,7 @@ import torch
 import yaml
 from torch.utils.data import DataLoader, Subset, random_split
 
-from data.dataset import EndmemberLibrary, LunarMultimodalDataset, block_split_indices
+from data.dataset import EndmemberLibrary, block_split_indices, dataset_from_config
 from losses.tagcl import CombinedLoss
 from models.architectures import build_model
 from utils.evaluation import (
@@ -74,6 +74,10 @@ def run_one_model(model_name: str, model_cfg_override: dict, shared_cfg: dict,
     model_out_dir = os.path.join(output_dir, model_name.lower())
     os.makedirs(model_out_dir, exist_ok=True)
 
+    # Re-seed per model, so a model's initialisation and data order do not
+    # depend on which variants ran before it in the same process.
+    set_seed(seed)
+
     # Build model
     n_bands    = shared_cfg["data"].get("n_bands", 86)
     latent_dim = model_cfg_override.get("latent_dim", 64)
@@ -128,7 +132,6 @@ def run_one_model(model_name: str, model_cfg_override: dict, shared_cfg: dict,
 
     train_cfg = {
         "epochs":                   model_cfg_override.get("epochs", 65),
-        "batch_size":               shared_cfg["data"].get("patch_size", 8),
         "accumulate_steps":         4,
         "learning_rate":            1e-4,
         "weight_decay":             1e-5,
@@ -143,7 +146,10 @@ def run_one_model(model_name: str, model_cfg_override: dict, shared_cfg: dict,
         "endmember_lr_mult":        10.0,
         "log_every_n_steps":        20,
         "save_every_n_epochs":      model_cfg_override.get("epochs", 65),  # only save at end
-        "best_metric":              "val_loss",
+        # Select on validation reconstruction only, so auxiliary-loss
+        # overfitting cannot pick a checkpoint and every variant is chosen by
+        # the same criterion.
+        "best_metric":              "val_mse",
         "best_mode":                "min",
     }
 
@@ -262,20 +268,8 @@ def main():
 
     # Build shared dataset
     data_cfg = cfg["data"]
-    dataset = LunarMultimodalDataset(
-        iirs_hdr   = data_cfg["iirs_hdr"],
-        iirs_qub   = data_cfg["iirs_qub"],
-        dem_path   = data_cfg["dem_path"],
-        feo_path   = data_cfg["feo_path"],
-        band_start = 0,
-        band_end   = data_cfg.get("n_bands", 86),
-        patch_size = data_cfg.get("patch_size", 64),
-        stride     = data_cfg.get("stride", 32),
-        min_valid_fraction = data_cfg.get("min_valid_fraction", 1.0),
-        pixel_size_m = tuple(data_cfg.get("pixel_size_m", (79.8, 94.0))),
-        feo_max_valid = data_cfg.get("feo_max_valid", None),
-        shuffle_aux_seed = seed if args.shuffle_aux else None,
-    )
+    dataset = dataset_from_config(
+        data_cfg, shuffle_aux_seed=seed if args.shuffle_aux else None)
 
     n = len(dataset)
     n_train = int(data_cfg.get("train_split", 0.8) * n)
@@ -300,9 +294,10 @@ def main():
     full_loader  = DataLoader(dataset,  batch_size=bs, shuffle=False, num_workers=nw)
 
     # Load endmember library
+    band_start = data_cfg.get("band_start", 0)
     endmember_lib = EndmemberLibrary(
         data_cfg["endmember_path"],
-        n_bands=data_cfg.get("n_bands", 86),
+        band_start=band_start, band_end=band_start + data_cfg.get("n_bands", 86),
     )
 
     # Run all models

@@ -14,12 +14,22 @@ data:
   patch_size: 64
   stride: 32
   min_valid_fraction: 1.0   # drop patches with any DEM/FeO nodata
-  pixel_size_m: [79.8, 94.0]
+  # Median pixel spacing (m) from the IIRS location cube over the columns
+  # with real geometry: 80.5 along track, 112.2 across track.
+  pixel_size_m: [80.5, 112.2]
+  # The location cube repeats one position over columns 0-20 and 229-249 of
+  # every row, so the registered DEM/FeO are constant there. Use 21..228.
+  valid_cols: [21, 229]
   feo_max_valid: 21.9   # Kaguya MI mosaic fills its coverage gaps with 21.94 wt%
+  iirs_scale: 0.5       # reflectance / 0.5: no clipping (scene max 0.44), spectral angles unchanged
   train_split: 0.80
   val_split: 0.10
   test_split: 0.10
-  n_bands: 86
+  # Bands 6-85: 813-2145 nm. IIRS nominally starts at 0.8 um; the bands
+  # below it fall steeply with wavelength in 99.8% of pixels, which lunar
+  # spectra do not do.
+  band_start: 6
+  n_bands: 80
   # TAGCL positive-pair thresholds in physical units: patch-mean FeO (wt%)
   # and patch-mean slope (degrees). Prior values (0.02 / 5.0) were set for
   # unphysical inputs (red channel of a colour map / raw Sobel output).
@@ -66,7 +76,7 @@ models:
     lambda_tagcl_max: 0.5
     lambda_feo: 0.1
     lambda_dem: 0.05
-    lambda_lmm: 0.2
+    lambda_lmm: 0.0
 
   gcsuae_no_tagcl:
     name: "GC_SUAE_NoTAGCL"
@@ -76,7 +86,7 @@ models:
     lambda_tagcl_max: 0.0
     lambda_feo: 0.1
     lambda_dem: 0.05
-    lambda_lmm: 0.2
+    lambda_lmm: 0.0
 
   gcsuae_spatial_no_tagcl:
     name: "GC_SUAE_SpatialDec_NoTAGCL"
@@ -87,7 +97,7 @@ models:
     lambda_tagcl_max: 0.0
     lambda_feo: 0.1
     lambda_dem: 0.05
-    lambda_lmm: 0.2
+    lambda_lmm: 0.0
 
   gcsuae_iirs_only_spatial:
     name: "GC_SUAE_IIRSOnly_SpatialDec"
@@ -99,7 +109,19 @@ models:
     lambda_tagcl_max: 0.0
     lambda_feo: 0.1
     lambda_dem: 0.05
-    lambda_lmm: 0.2
+    lambda_lmm: 0.0
+
+  gcsuae_iirs_only_spatial_noaux:
+    name: "GC_SUAE_IIRSOnly_SpatialDec_NoAux"
+    latent_dim: 128
+    epochs: 100
+    description: "No-fusion model trained without the FeO and elevation heads: it never sees any Kaguya or TMC-2 product, input or target. Used for the Kaguya comparison."
+    spatial_decoder: true
+    use_aux: false
+    lambda_tagcl_max: 0.0
+    lambda_feo: 0.0
+    lambda_dem: 0.0
+    lambda_lmm: 0.0
 
   gcsuae_iirs_only_spatial_ae:
     name: "GC_SUAE_IIRSOnly_SpatialAE"
@@ -124,7 +146,7 @@ models:
     lambda_tagcl_max: 0.0
     lambda_feo: 0.1
     lambda_dem: 0.05
-    lambda_lmm: 0.2
+    lambda_lmm: 0.0
 
 evaluation:
   clustering:
