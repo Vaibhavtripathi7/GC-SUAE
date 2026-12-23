@@ -7,8 +7,8 @@ Each IIRS pixel centre is projected into the source raster's CRS and the
 raster is sampled bilinearly there. Output rasters have the IIRS shape
 (lines x samples), float32, nodata = -9999, and carry no map transform: their
 pixel grid *is* the IIRS grid. This replaces preprocess_data.py, which fitted
-the strip to an axis-aligned lon/lat rectangle and misplaced pixels by up to
-~30 px along the strip.
+the strip to an axis-aligned lon/lat rectangle instead of following its
+per-pixel geometry.
 
 Usage:
     python scripts/register_aux.py \

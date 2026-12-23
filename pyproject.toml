@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gc-suae"
-version = "1.0.0"
-description = "Geologically-Constrained Spectral Unmixing Autoencoder for Unsupervised Lunar Mineral Mapping"
+version = "2.0.0"
+description = "GC-SUAE: a controlled study of multimodal fusion for unsupervised lunar mineral unmixing on Chandrayaan-2 IIRS data"
 readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.10"
