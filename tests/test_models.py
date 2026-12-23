@@ -14,10 +14,10 @@ import torch
 from losses.tagcl import CombinedLoss, LMMConstraintLoss, TAGCLLoss
 from models.architectures import (
     GC_SUAE,
-    PooledAttnFusion,
     EarlyFusionAE,
     LateFusionAE,
     LMMDecoder,
+    PooledAttnFusion,
     SpatialCrossAttention,
     SpectralAngleMapperLoss,
     Unimodal2DCNN,

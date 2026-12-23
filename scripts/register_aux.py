@@ -126,7 +126,8 @@ def main():
     # sampled DEM closely if the geometry is right (offset is allowed, the
     # datums may differ; correlation should be ~0.99).
     if "Height" in loc:
-        h = loc["Height"][dem_valid]; d = dem[dem_valid]
+        h = loc["Height"][dem_valid]
+        d = dem[dem_valid]
         r = np.corrcoef(h, d)[0, 1]
         print(f"[Register] DEM vs IIRS-bundle Height: corr {r:.4f} | "
               f"median offset {np.median(d - h):+.1f} m | MAD {np.median(np.abs((d - h) - np.median(d - h))):.1f} m")

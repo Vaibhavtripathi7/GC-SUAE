@@ -138,7 +138,6 @@ class TAGCLLoss(nn.Module):
         denominator; with a queue larger than the dataset they would otherwise
         dominate the positive set.
         """
-        B = z_query.shape[0]
         patch_idx = patch_idx.detach().to(z_query.device)
 
         q = F.normalize(z_query, dim=1)            # (B, d)
@@ -157,8 +156,6 @@ class TAGCLLoss(nn.Module):
         all_feo    = torch.cat([feo_means.detach().to(device), queue_f], dim=0)
         all_slopes = torch.cat([slope_means.detach().to(device), queue_s], dim=0)
         all_idx    = torch.cat([patch_idx, queue_i], dim=0)
-
-        N = all_keys.shape[0]  # B + Q_actual (varies during warmup)
 
         sim = torch.mm(q, all_keys.T) / self.T     # (B, N)
 

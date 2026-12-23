@@ -13,6 +13,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import numpy as np
 import torch
 import yaml
 from torch.utils.data import DataLoader, Subset, random_split
@@ -41,9 +42,8 @@ def load_config(path: str) -> dict:
         return yaml.safe_load(f)
 
 
-def endmember_init_from_loader(loader, n_minerals: int, seed: int) -> "np.ndarray":
+def endmember_init_from_loader(loader, n_minerals: int, seed: int) -> np.ndarray:
     """k-means centroids of patch-mean spectra (normalised units), (K, n_bands)."""
-    import numpy as np
     from sklearn.cluster import KMeans
     means = []
     for batch in loader:
